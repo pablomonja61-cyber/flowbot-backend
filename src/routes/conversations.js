@@ -197,7 +197,7 @@ router.get('/', async (req, res, next) => {
         id, contact_phone, contact_name, last_message,
         last_message_at, unread_count, status, connection_id, tag, manual_tags, profile_pic_url, flow_active, is_blocked, finished_at, last_message_direction, bot_ever_responded, ever_replied,
         is_sale, sale_amount, sale_amount_original, sale_currency, sale_method, sale_at, operation_code, meta_event_status, sale_closed_by,
-        payment_status, payment_reason, payment_status_at, payment_resolved_from, suggested_sale_amount, suggested_operation_code, pending_payment_method,
+        payment_status, payment_reason, payment_status_at, payment_requested_at, payment_resolved_from, suggested_sale_amount, suggested_operation_code, pending_payment_method,
         current_flow_id, ad_id, ad_name, campaign_name, ctwa_clid, ad_source_url, ad_headline, ad_image_url,
         connections(name)
       `, { count: 'exact' })
@@ -690,13 +690,24 @@ router.patch('/:id/sale', async (req, res, next) => {
       if (conv === null) return res.status(400).json({ error: `No se pudo obtener el tipo de cambio de ${moneda}. Inténtalo de nuevo en unos minutos.` });
       montoSoles = Number(conv.toFixed(2));
     }
+    // Si la conversación ya estaba marcada como venta, esto es una
+    // corrección: hay que conservar la fecha original (si no, la venta
+    // "salta" al día de hoy y descuadra el Dashboard), no volver a
+    // avisarle a Meta y sumar al total histórico solo la diferencia.
+    const { data: antes } = await supabase
+      .from('conversations')
+      .select('is_sale, sale_at, sale_amount')
+      .eq('id', req.params.id)
+      .eq('user_id', req.user.id)
+      .single();
+    const yaEraVenta = !!(antes && antes.is_sale);
     const updates = {
       is_sale: is_sale ?? true,
       sale_amount: montoSoles,
       sale_amount_original: (is_sale ?? true) ? montoOriginal : null,
       sale_currency: (is_sale ?? true) ? moneda : null,
       ...(productoVenta !== undefined ? { sale_product: productoVenta || null } : {}),
-      sale_at: is_sale ? new Date().toISOString() : null
+      sale_at: (is_sale ?? true) ? ((yaEraVenta && antes.sale_at) || new Date().toISOString()) : null
     };
     if (is_sale ?? true) {
       updates.sale_closed_by = 'manual';
@@ -715,7 +726,9 @@ router.patch('/:id/sale', async (req, res, next) => {
     // Si se marcó como venta y la conexión es WhatsApp API, avisarle
     // a Meta (Conversions API) para que pueda optimizar los anuncios.
     if (is_sale && data) {
-      sendPurchaseEventToMeta(req.user.id, data, montoOriginal, { currency: moneda, amountPen: montoSoles }).catch(e => console.error('[Meta Conversions API] Error inesperado:', e.message));
+      // El evento a Meta solo la primera vez: repetirlo en una corrección
+      // le contaría dos compras al anuncio.
+      if (!yaEraVenta) sendPurchaseEventToMeta(req.user.id, data, montoOriginal, { currency: moneda, amountPen: montoSoles }).catch(e => console.error('[Meta Conversions API] Error inesperado:', e.message));
       // Notificación push: pausada por ahora (ver conversación anterior).
       // Cuando se retome, volver a agregar el require de pushService y
       // descomentar esto.
@@ -726,9 +739,13 @@ router.patch('/:id/sale', async (req, res, next) => {
       // WhatsApp conectado, este número nunca baja, solo suma).
       (async () => {
         try {
-          const montoEnDolares = await convertirDesdeSoles(montoSoles || 0, 'USD');
+          // En una corrección solo entra la diferencia, para no contar
+          // dos veces la misma venta en el total histórico.
+          const diferencia = yaEraVenta ? (montoSoles || 0) - (antes.sale_amount || 0) : (montoSoles || 0);
+          if (!diferencia) return;
+          const montoEnDolares = await convertirDesdeSoles(diferencia, 'USD');
           const { data: userActual } = await supabase.from('users').select('lifetime_revenue_usd').eq('id', req.user.id).single();
-          const nuevoTotal = (userActual?.lifetime_revenue_usd || 0) + montoEnDolares;
+          const nuevoTotal = Math.max(0, (userActual?.lifetime_revenue_usd || 0) + montoEnDolares);
           await supabase.from('users').update({ lifetime_revenue_usd: nuevoTotal }).eq('id', req.user.id);
         } catch (e) {
           console.error('[Recompensas] Error sumando al total histórico:', e.message);
