@@ -301,7 +301,7 @@ router.post('/:id/messages', plans.requireActive, async (req, res, next) => {
 function aNotaDeVoz(buffer, ext) {
   const { execFile } = require('child_process');
   const fs = require('fs'), os = require('os'), path = require('path');
-  let bin = 'ffmpeg'; try { bin = require('ffmpeg-static') || 'ffmpeg'; } catch (_) {}
+  let bin = 'ffmpeg'; try { const f = require('ffmpeg-static'); if (f && fs.existsSync(f)) bin = f; } catch (_) {}
   const base = path.join(os.tmpdir(), 'voz-' + crypto.randomUUID());
   const ent = base + '.' + (ext || 'webm'), sal = base + '.ogg';
   fs.writeFileSync(ent, buffer);
