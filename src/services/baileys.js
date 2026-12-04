@@ -1908,6 +1908,7 @@ Responde SOLO en formato JSON exacto, sin texto adicional:
     }).eq('id', conversation.id);
 
     sendPurchaseEventToMeta(userId, conversation, monto).catch(e => console.error('[Meta Conversions API] Error inesperado:', e.message));
+    try { require('../routes/push').avisarVenta(userId, conversation.id); } catch (_) {}
 
     try {
       await cancelFollowups(conversation.id);
@@ -1972,6 +1973,7 @@ Responde SOLO en formato JSON exacto, sin texto adicional:
   }).eq('id', conversation.id);
 
   sendPurchaseEventToMeta(userId, conversation, monto).catch(e => console.error('[Meta Conversions API] Error inesperado:', e.message));
+  try { require('../routes/push').avisarVenta(userId, conversation.id); } catch (_) {}
 
   try {
     await cancelFollowups(conversation.id);
@@ -2299,6 +2301,22 @@ async function startQRSession(connectionId, userId) {
 
         delete activeSessions[connectionId];
         delete connectingLocks[connectionId];
+
+        // WhatsApp bloqueó el número (403) o cerró la sesión (401): aviso al celular.
+        if (statusCode === 403 || statusCode === DisconnectReason.loggedOut) {
+          (async () => {
+            try {
+              const { data: c } = await supabase.from('connections').select('id, user_id, name, phone_number').eq('id', connectionId).maybeSingle();
+              if (!c) return;
+              const bloqueo = statusCode === 403;
+              await require('../routes/push').enviarAviso(c.user_id, 'qr:' + statusCode + ':' + c.id + ':' + new Date().toISOString().slice(0, 13), {
+                title: bloqueo ? '🚫 WhatsApp bloqueado' : '⚠️ WhatsApp desconectado',
+                body: (bloqueo ? 'WhatsApp bloqueó ' : 'Se cerró la sesión de ') + (c.name || 'tu número') + (c.phone_number ? ' (' + c.phone_number + ')' : '') + (bloqueo ? '. Revísalo en Conexiones.' : '. Puede que WhatsApp lo haya bloqueado; vuelve a vincularlo en Conexiones.'),
+                icon: '/icon-192.png', badge: '/icon-192.png', tag: 'nubify-qr-' + c.id, data: { url: '/connections' }
+              });
+            } catch (e) { console.error('[Push] Aviso de desconexión:', e.message); }
+          })();
+        }
 
         if (shouldReconnect) {
           setTimeout(() => startQRSession(connectionId, userId), 5000);

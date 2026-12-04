@@ -1514,6 +1514,7 @@ Responde SOLO en formato JSON exacto:
     }).eq('id', conversation.id);
 
     sendPurchaseEventToMeta(userId, conversation, monto).catch(() => {});
+    try { require('../routes/push').avisarVenta(userId, conversation.id); } catch (_) {}
 
     try { await cancelFollowups(conversation.id); } catch (e) { console.error('[CloudAPI Payment] Error cancelando seguimientos:', e.message); }
 
@@ -1554,6 +1555,7 @@ Responde SOLO en formato JSON exacto:
     payment_status: 'approved', payment_reason: null, payment_status_at: new Date().toISOString()
   }).eq('id', conversation.id);
   sendPurchaseEventToMeta(userId, conversation, monto).catch(() => {});
+  try { require('../routes/push').avisarVenta(userId, conversation.id); } catch (_) {}
   try { await cancelFollowups(conversation.id); } catch (e) { console.error('[CloudAPI Payment] Error cancelando seguimientos:', e.message); }
 }
 

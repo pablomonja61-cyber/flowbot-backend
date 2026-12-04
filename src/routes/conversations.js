@@ -729,9 +729,8 @@ router.patch('/:id/sale', async (req, res, next) => {
       // El evento a Meta solo la primera vez: repetirlo en una corrección
       // le contaría dos compras al anuncio.
       if (!yaEraVenta) sendPurchaseEventToMeta(req.user.id, data, montoOriginal, { currency: moneda, amountPen: montoSoles }).catch(e => console.error('[Meta Conversions API] Error inesperado:', e.message));
-      // Notificación push: pausada por ahora (ver conversación anterior).
-      // Cuando se retome, volver a agregar el require de pushService y
-      // descomentar esto.
+      // Aviso al celular (la primera vez que se marca como venta).
+      if (!yaEraVenta) require('./push').avisarVenta(req.user.id, data.id);
 
       // Sistema de recompensas: sumar esta venta al total histórico
       // en dólares del usuario — permanente, no depende de ninguna
@@ -806,6 +805,7 @@ router.patch('/:id/payment-status', async (req, res, next) => {
     if (error) throw error;
 
     if (nuevaVenta) {
+      require('./push').avisarVenta(req.user.id, data.id);
       sendPurchaseEventToMeta(req.user.id, data, data.sale_amount || 0).catch(e => console.error('[Meta Conversions API] Error inesperado:', e.message));
       (async () => {
         try {

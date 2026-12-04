@@ -33,10 +33,30 @@ function validKey(value, length) {
 function validSubscription(input) {
   return !!(input && validEndpoint(input.endpoint) && validKey(input.keys?.p256dh, 65) && Buffer.from(input.keys.p256dh, 'base64url')[0] === 4 && validKey(input.keys?.auth, 16) && (input.expirationTime == null || (Number.isFinite(input.expirationTime) && input.expirationTime >= 0)));
 }
+/* Bandera, símbolo e idioma de números de cada moneda: la venta se
+   muestra en el país y la moneda en que se cobró. */
+const MONEDAS = {
+  PEN: ['🇵🇪', 'S/', 'es-PE'], COP: ['🇨🇴', 'COL$', 'es-CO'], MXN: ['🇲🇽', 'MX$', 'es-MX'], CLP: ['🇨🇱', 'CLP$', 'es-CL'],
+  ARS: ['🇦🇷', 'ARS$', 'es-AR'], BRL: ['🇧🇷', 'R$', 'pt-BR'], USD: ['🇺🇸', 'US$', 'en-US'], EUR: ['🇪🇺', '€', 'es-ES'],
+  BOB: ['🇧🇴', 'Bs', 'es-BO'], GTQ: ['🇬🇹', 'Q', 'es-GT'], DOP: ['🇩🇴', 'RD$', 'es-DO'], CRC: ['🇨🇷', '₡', 'es-CR'],
+  PYG: ['🇵🇾', '₲', 'es-PY'], UYU: ['🇺🇾', '$U', 'es-UY'], VES: ['🇻🇪', 'Bs.', 'es-VE'], HNL: ['🇭🇳', 'L', 'es-HN'],
+  NIO: ['🇳🇮', 'C$', 'es-NI'], PAB: ['🇵🇦', 'B/.', 'es-PA'], CAD: ['🇨🇦', 'CA$', 'en-CA'], GBP: ['🇬🇧', '£', 'en-GB']
+};
 function notification(sale) {
-  const raw = sale.sale_amount_usd ?? (sale.sale_currency === 'USD' ? sale.sale_amount : null);
+  const cur = String(sale.sale_currency || 'PEN').toUpperCase();
+  const [bandera, simbolo, locale] = MONEDAS[cur] || ['💰', cur, 'es-PE'];
+  const raw = sale.sale_amount_original ?? sale.sale_amount;
   const amount = raw === null || raw === undefined || raw === '' ? null : Number(raw);
-  return { title: 'Venta aprobada', body: amount !== null && Number.isFinite(amount) ? 'Valor: $' + amount.toFixed(2) : 'Importe en USD no disponible', icon: '/assets/brand/favicon.png', badge: '/assets/brand/favicon.png', tag: 'ariabot-sale-' + sale.id + '-' + (sale.sale_at || 'approved'), data: { url: '/chat.html?chat=' + encodeURIComponent(sale.id) } };
+  const valor = amount !== null && Number.isFinite(amount)
+    ? simbolo + ' ' + amount.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : null;
+  return {
+    title: bandera + ' ¡Nueva venta!',
+    body: valor ? 'Valor: 💰 ' + valor : (sale.contact_name ? 'Cliente: ' + sale.contact_name : 'Tienes una venta nueva'),
+    icon: '/icon-192.png', badge: '/icon-192.png',
+    tag: 'nubify-venta-' + sale.id,
+    data: { url: '/chats', chat: sale.id }
+  };
 }
 router.get('/config', async (req, res, next) => {
   try {
@@ -108,13 +128,59 @@ async function notifySale(userId, conversationId) {
   }
   return { ok: true, sent, skipped, retry };
 }
+/* Manda un aviso a todos los celulares de la cuenta. eventKey evita repetirlo. */
+async function enviarAviso(userId, eventKey, aviso) {
+  const config = vapid();
+  if (!config || !userId) return { ok: false, sent: 0 };
+  const { data: subscriptions, error } = await supabase.from('push_subscriptions').select('id,endpoint,subscription').eq('user_id', userId);
+  if (error) throw error;
+  const payload = JSON.stringify(aviso);
+  let sent = 0;
+  for (const device of subscriptions || []) {
+    if (!validSubscription(device.subscription)) continue;
+    const claim = { user_id: userId, event_key: eventKey, endpoint: device.endpoint };
+    const claimed = await supabase.from('push_deliveries').insert(claim);
+    if (claimed.error) continue; // ya se mandó este aviso a este celular
+    try { await webPush.sendNotification(device.subscription, payload, { vapidDetails: config, TTL: 3600 * 6, timeout: 10000, urgency: 'high' }); sent++; }
+    catch (e) {
+      await release(claim).catch(() => {});
+      if ([404, 410].includes(e.statusCode)) await supabase.from('push_subscriptions').delete().eq('user_id', userId).eq('endpoint', device.endpoint);
+    }
+  }
+  return { ok: true, sent };
+}
+/* Aviso de número bloqueado. Se manda una vez por bloqueo. */
+async function avisarBloqueo(conn) {
+  try {
+    if (!conn?.user_id) return;
+    const nombre = conn.name || 'tu WhatsApp';
+    const tel = conn.phone_number ? ' (' + conn.phone_number + ')' : '';
+    await enviarAviso(conn.user_id, 'bloqueo:' + conn.id + ':' + String(conn.blocked_detected_at || new Date().toISOString().slice(0, 10)), {
+      title: '🚫 WhatsApp bloqueado',
+      body: 'Se bloqueó ' + nombre + tel + '. Revísalo en Conexiones.',
+      icon: '/icon-192.png', badge: '/icon-192.png', tag: 'nubify-bloqueo-' + conn.id,
+      data: { url: '/connections' }
+    });
+  } catch (e) { console.error('[Push] No se pudo avisar el bloqueo:', e.message); }
+}
+/* Aviso de venta: nunca debe romper el registro de la venta. */
+function avisarVenta(userId, conversationId) {
+  notifySale(userId, conversationId).catch(e => { if (e.status !== 503) console.error('[Push] Aviso de venta:', e.message); });
+}
 async function release(claim) {
   const { error } = await supabase.from('push_deliveries').delete().eq('user_id', claim.user_id).eq('event_key', claim.event_key).eq('endpoint', claim.endpoint);
   if (error) throw error;
 }
+router.post('/test', async (req, res, next) => {
+  try { res.json(await enviarAviso(req.user.id, 'prueba:' + Date.now(), { title: '🔔 Notificaciones activadas', body: 'Así te avisaremos de tus ventas y si se bloquea un WhatsApp.', icon: '/icon-192.png', badge: '/icon-192.png', tag: 'nubify-prueba', data: { url: '/welcome' } })); }
+  catch (error) { next(error); }
+});
 router.post('/sale', async (req, res, next) => {
   try { res.json(await notifySale(req.user.id, req.body?.id)); }
   catch (error) { next(error); }
 });
 module.exports = router;
 module.exports.notifySale = notifySale;
+module.exports.avisarVenta = avisarVenta;
+module.exports.avisarBloqueo = avisarBloqueo;
+module.exports.enviarAviso = enviarAviso;

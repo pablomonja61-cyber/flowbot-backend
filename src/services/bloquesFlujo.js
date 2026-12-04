@@ -533,6 +533,7 @@ async function ejecutarBloque(nodo, ctx, canal) {
       if (d.product) cambios.sale_product = d.product;
       if (cliente && !/[{}]/.test(cliente)) cambios.sale_client = cliente;
       await supabase.from('conversations').update(cambios).eq('id', conversationId);
+      try { require("../routes/push").avisarVenta(userId, conversationId); } catch (_) {}
       console.log('[Bloque] Venta registrada desde el flujo');
       return { hecho: true };
     }

@@ -8,10 +8,12 @@
 
 const axios = require('axios');
 const supabase = require('../models/supabase');
+// Aviso al celular cuando un número pasa a bloqueado (solo la primera vez).
+const avisar = (conn, cambios) => { try { if (conn && !conn.blocked_detected_at && cambios.blocked_detected_at) require('../routes/push').avisarBloqueo({ ...conn, ...cambios }); } catch (_) {} };
 
 const GRAPH_VERSION = 'v26.0';
 
-const COLUMNAS = 'id, name, phone_number, phone_number_id, waba_id, access_token, connection_type, is_active, meta_status, meta_quality, meta_status_checked_at, meta_status_error, blocked_detected_at';
+const COLUMNAS = 'id, user_id, name, phone_number, phone_number_id, waba_id, access_token, connection_type, is_active, meta_status, meta_quality, meta_status_checked_at, meta_status_error, blocked_detected_at';
 
 // Solo BANNED/DELETED son "bloqueo" (rojo). RESTRICTED NO lo es: significa
 // que se alcanzó el límite diario de mensajes.
@@ -72,6 +74,7 @@ async function revisarConexion(conn) {
   }
   const { error } = await supabase.from('connections').update(cambios).eq('id', conn.id);
   if (error) console.error('[Conexiones] No se pudo guardar el estado:', error.message);
+  else avisar(conn, cambios);
   return { ...conn, ...cambios };
 }
 
@@ -93,6 +96,7 @@ async function manejarAlertaDeMeta(wabaId, change) {
         meta_status_error: 'Meta desactivó esta cuenta de WhatsApp Business por infringir sus políticas.',
         blocked_detected_at: c.blocked_detected_at || ahora
       }).eq('id', c.id);
+      avisar(c, { blocked_detected_at: ahora });
     }
     console.log(`[Conexiones] 🚫 Meta desactivó la cuenta ${wabaId} (${conns.length} número/s) — aviso por webhook`);
     return;
@@ -120,7 +124,7 @@ async function avisarSiNumeroBloqueado(phoneNumberId, err) {
     const e = err?.response?.data?.error;
     if (!phoneNumberId || e?.code !== 131031) return;
     const { data: conn } = await supabase.from('connections')
-      .select('id, meta_status, blocked_detected_at').eq('phone_number_id', String(phoneNumberId)).maybeSingle();
+      .select('id, user_id, name, phone_number, meta_status, blocked_detected_at').eq('phone_number_id', String(phoneNumberId)).maybeSingle();
     if (!conn || conn.meta_status === 'BANNED') return;
     const ahora = new Date().toISOString();
     await supabase.from('connections').update({
@@ -128,6 +132,7 @@ async function avisarSiNumeroBloqueado(phoneNumberId, err) {
       meta_status_error: 'Meta rechazó el envío: la cuenta de WhatsApp Business está bloqueada (error 131031).',
       blocked_detected_at: conn.blocked_detected_at || ahora
     }).eq('id', conn.id);
+    avisar(conn, { blocked_detected_at: ahora });
     console.log(`[Conexiones] 🚫 El número ${phoneNumberId} está bloqueado — detectado al intentar enviar`);
   } catch (_) { /* nunca debe afectar al envío */ }
 }
