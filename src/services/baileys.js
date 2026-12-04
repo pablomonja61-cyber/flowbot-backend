@@ -304,7 +304,8 @@ async function sendAudioMsg(sock, jid, url, conversationId, asVoiceNote = false)
   if (!url || url.startsWith('data:')) return;
   try {
     await showRecording(sock, jid);
-    await sock.sendMessage(jid, { audio: { url }, mimetype: 'audio/mp4', ptt: !!asVoiceNote });
+    const esOgg = /\.ogg(\?|$)/i.test(url);
+    await sock.sendMessage(jid, { audio: { url }, mimetype: esOgg ? 'audio/ogg; codecs=opus' : 'audio/mp4', ptt: !!asVoiceNote || esOgg });
     await saveMsg(conversationId, '[Audio]', 'outbound', 'audio', url);
     console.log(`[Baileys] ✓ Audio enviado`);
   } catch (e) {
@@ -2342,6 +2343,21 @@ async function startQRSession(connectionId, userId) {
       return wrapper ? unwrapWhatsAppMessage(wrapper) : message;
     }
 
+    // Visto (doble check azul): cuando el cliente lee un mensaje nuestro
+    sock.ev.on('messages.update', async (updates) => {
+      try {
+        for (const u of updates || []) {
+          if (!u?.key?.fromMe || !(u.update?.status >= 4)) continue;
+          const jid = u.key.remoteJid || '';
+          if (!jid || jid.includes('@g.us')) continue;
+          const num = jid.replace(/@.*/, '').replace(/[^0-9]/g, '');
+          const cuando = new Date().toISOString();
+          const filtro = num ? `contact_phone.eq.${num},last_jid.eq.${jid}` : `last_jid.eq.${jid}`;
+          await supabase.from('conversations').update({ contact_read_at: cuando }).eq('connection_id', connectionId).or(filtro);
+        }
+      } catch (e) { console.error('[Baileys] Error guardando visto:', e.message); }
+    });
+
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
       if (type !== 'notify') return;
 
@@ -2493,7 +2509,10 @@ async function sendManualMediaBaileys(connectionId, contactPhone, mediaType, url
     } else if (mediaType === 'video') {
       await sendVideoMsg(sock, jid, url, extra.caption || '', null);
     } else if (mediaType === 'audio') {
-      await sendAudioMsg(sock, jid, url, null, !!extra.asVoiceNote);
+      // Las notas de voz grabadas en Chat en vivo deben avisar si fallan
+      const esOgg = /\.ogg(\?|$)/i.test(url);
+      if (esOgg) await sock.sendMessage(jid, { audio: { url }, mimetype: 'audio/ogg; codecs=opus', ptt: true });
+      else await sendAudioMsg(sock, jid, url, null, !!extra.asVoiceNote);
     } else if (mediaType === 'document') {
       await sendDocumentMsg(sock, jid, url, extra.fileName || '', null);
     } else if (mediaType === 'sticker') {

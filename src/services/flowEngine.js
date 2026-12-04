@@ -318,7 +318,7 @@ async function sendWhatsAppAudio(phoneNumberId, accessToken, to, url, conversati
   try {
     await axios.post(
       `https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`,
-      { messaging_product: 'whatsapp', ...destinatarioFields(to), type: 'audio', audio: { link: url } },
+      { messaging_product: 'whatsapp', ...destinatarioFields(to), type: 'audio', audio: { link: url, ...(/\.ogg(\?|$)/i.test(url) ? { voice: true } : {}) } },
       { headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' } }
     );
     if (conversationId) await saveMessage(conversationId, '[Audio]', 'outbound', 'audio', url);

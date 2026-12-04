@@ -295,6 +295,79 @@ router.post('/:id/messages', plans.requireActive, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ── Nota de voz grabada en Chat en vivo ──────────────────────
+// Llega el audio del navegador (webm o mp4), se pasa a OGG/Opus mono
+// (el formato de las notas de voz de WhatsApp) y se envía como nota de voz.
+function aNotaDeVoz(buffer, ext) {
+  const { execFile } = require('child_process');
+  const fs = require('fs'), os = require('os'), path = require('path');
+  let bin = 'ffmpeg'; try { bin = require('ffmpeg-static') || 'ffmpeg'; } catch (_) {}
+  const base = path.join(os.tmpdir(), 'voz-' + crypto.randomUUID());
+  const ent = base + '.' + (ext || 'webm'), sal = base + '.ogg';
+  fs.writeFileSync(ent, buffer);
+  return new Promise((ok, mal) => {
+    execFile(bin, ['-y', '-i', ent, '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-application', 'voip', sal], { timeout: 60000 }, (err) => {
+      try { fs.unlinkSync(ent); } catch (_) {}
+      if (err) { try { fs.unlinkSync(sal); } catch (_) {} return mal(new Error('No se pudo convertir el audio')); }
+      const out = fs.readFileSync(sal); try { fs.unlinkSync(sal); } catch (_) {}
+      ok(out);
+    });
+  });
+}
+
+router.post('/:id/voice', plans.requireActive, async (req, res, next) => {
+  try {
+    const { data: b64, type } = req.body || {};
+    if (!b64) return res.status(400).json({ error: 'Falta el audio' });
+    const crudo = Buffer.from(String(b64).replace(/^data:[^;]+;base64,/, ''), 'base64');
+    if (!crudo.length || crudo.length > 16 * 1024 * 1024) return res.status(400).json({ error: 'El audio está vacío o es muy grande' });
+
+    const { data: conv } = await supabase.from('conversations').select('*, connections(*)').eq('id', req.params.id).eq('user_id', req.user.id).single();
+    if (!conv) return res.status(404).json({ error: 'Conversación no encontrada' });
+    if (conv.is_blocked) return res.status(403).json({ code: 'CHAT_BLOCKED', error: 'Este chat está bloqueado. Desbloquéalo para escribir.' });
+    if (!conv.connections) return res.status(400).json({ error: 'La conversación no tiene conexión' });
+
+    const ext = /mp4|m4a|aac/i.test(type || '') ? 'mp4' : /ogg/i.test(type || '') ? 'ogg' : 'webm';
+    const ogg = await aNotaDeVoz(crudo, ext);
+    const ruta = `${req.user.id}/voz-${crypto.randomUUID()}.ogg`;
+    const { error: eSub } = await supabase.storage.from('media').upload(ruta, ogg, { contentType: 'audio/ogg', upsert: false });
+    if (eSub) throw eSub;
+    const url = supabase.storage.from('media').getPublicUrl(ruta).data.publicUrl;
+
+    const c = conv.connections;
+    if (c.phone_number_id && c.access_token) {
+      const esBSUID = /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/.test(conv.contact_phone);
+      const dest = esBSUID ? { recipient: conv.contact_phone } : { to: conv.contact_phone };
+      const enviar = audio => axios.post(`https://graph.facebook.com/v26.0/${c.phone_number_id}/messages`,
+        { messaging_product: 'whatsapp', ...dest, type: 'audio', audio }, { headers: { Authorization: `Bearer ${c.access_token}` } });
+      try { await enviar({ link: url, voice: true }); }
+      catch (e1) {
+        try { await enviar({ link: url }); }
+        catch (e2) { return res.status(502).json({ error: e2.response?.data?.error?.message || e2.message }); }
+      }
+    } else {
+      const r = await sendManualMediaBaileys(conv.connection_id, conv.contact_phone, 'audio', url, {}, conv.last_jid);
+      if (!r || r.success === false) return res.status(502).json({ error: r?.error || 'No se pudo enviar el audio' });
+    }
+
+    const ahora = new Date().toISOString();
+    const { data: msg, error } = await supabase.from('messages').insert({
+      conversation_id: conv.id, content: '[Audio]', direction: 'outbound', msg_type: 'audio', media_url: url, created_at: ahora
+    }).select().single();
+    if (error) throw error;
+    await supabase.from('conversations').update({ last_message: '🎤 Nota de voz', last_message_at: ahora, last_message_direction: 'outbound', bot_ever_responded: true }).eq('id', conv.id);
+    res.status(201).json(msg);
+  } catch (err) { next(err); }
+});
+
+// ── GET /api/conversations/:id/leido — hasta cuándo leyó el cliente ──
+router.get('/:id/leido', async (req, res, next) => {
+  try {
+    const { data } = await supabase.from('conversations').select('contact_read_at').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    res.json({ read_at: data?.contact_read_at || null });
+  } catch (err) { next(err); }
+});
+
 // ── GET /api/conversations/:id/messages ───────────────────────
 router.get('/:id/messages', async (req, res, next) => {
   try {

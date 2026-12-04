@@ -81,6 +81,17 @@ async function manejarEstadoMensaje(phoneNumberId, st) {
   console.log(`[Webhook] 💲 Meta marcó como cobrable una respuesta de servicio — bot detenido en ${conv.id}`);
 }
 
+// Visto (doble check azul): WhatsApp avisa cuando el cliente leyó; todo lo
+// enviado hasta ese momento queda como leído en Chat en vivo.
+async function marcarLeido(phoneNumberId, st) {
+  const destino = st.recipient_id || st.recipient_user_id;
+  if (!destino) return;
+  const { data: con } = await supabase.from('connections').select('id').eq('phone_number_id', phoneNumberId).maybeSingle();
+  if (!con) return;
+  const cuando = st.timestamp ? new Date(Number(st.timestamp) * 1000).toISOString() : new Date().toISOString();
+  await supabase.from('conversations').update({ contact_read_at: cuando }).eq('connection_id', con.id).eq('contact_phone', destino).or(`contact_read_at.is.null,contact_read_at.lt.${cuando}`);
+}
+
 // ── POST /webhook/whatsapp — mensajes entrantes ──────────────
 router.post('/whatsapp', async (req, res) => {
   // Responder 200 inmediatamente a Meta (requiere <5s)
@@ -107,6 +118,7 @@ router.post('/whatsapp', async (req, res) => {
         // Estados de los mensajes enviados (incluyen si Meta los cobra)
         for (const st of value.statuses || []) {
           manejarEstadoMensaje(phoneNumberId, st).catch(e => console.error('[Webhook] Error en estado de mensaje:', e.message));
+          if (st.status === 'read') marcarLeido(phoneNumberId, st).catch(e => console.error('[Webhook] Error guardando visto:', e.message));
         }
 
         for (const msg of value.messages || []) {
