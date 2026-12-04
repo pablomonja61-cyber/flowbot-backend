@@ -106,6 +106,7 @@ app.use('/api/country-block', require('./routes/countryBlock'));
 app.use('/api/contacts', require('./routes/contacts'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/push', require('./routes/push'));
+app.use('/api/ranking', require('./routes/ranking'));
 app.use('/api/api-tokens', require('./routes/apiTokens'));
 app.use('/mcp', require('./routes/mcp'));
 const { router: teamRoutes, publicRouter: teamPublicRoutes } = require('./routes/team');
