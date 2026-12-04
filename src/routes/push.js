@@ -163,6 +163,27 @@ async function avisarBloqueo(conn) {
     });
   } catch (e) { console.error('[Push] No se pudo avisar el bloqueo:', e.message); }
 }
+/* Aviso de pago rechazado (captura falsa, repetida o a otro titular). Una vez por rechazo. */
+async function avisarRechazo(conversationId) {
+  try {
+    const { data: c } = await supabase.from('conversations')
+      .select('id,user_id,contact_name,contact_phone,sale_amount,suggested_sale_amount,active_price,sale_currency,payment_reason,payment_status,payment_status_at')
+      .eq('id', conversationId).maybeSingle();
+    if (!c || c.payment_status !== 'rejected' || !c.user_id) return;
+    const cur = String(c.sale_currency || 'PEN').toUpperCase();
+    const [bandera, simbolo, locale] = MONEDAS[cur] || ['💰', cur, 'es-PE'];
+    const n = Number(c.sale_amount ?? c.suggested_sale_amount ?? c.active_price);
+    const monto = Number.isFinite(n) && n > 0 ? simbolo + ' ' + n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null;
+    const quien = c.contact_name || c.contact_phone || 'Un cliente';
+    const motivo = c.payment_reason ? String(c.payment_reason).split(';')[0].slice(0, 90) : 'Revisa el comprobante';
+    await enviarAviso(c.user_id, 'rechazo:' + c.id + ':' + String(c.payment_status_at || ''), {
+      title: '❌ Pago rechazado' + (monto ? ' · ' + monto : ''),
+      body: quien + ': ' + motivo,
+      icon: '/icon-192.png', badge: '/icon-192.png', tag: 'nubify-rechazo-' + c.id,
+      data: { url: '/ventas', chat: c.id }
+    });
+  } catch (e) { console.error('[Push] No se pudo avisar el rechazo:', e.message); }
+}
 /* Aviso de venta: nunca debe romper el registro de la venta. */
 function avisarVenta(userId, conversationId) {
   notifySale(userId, conversationId).catch(e => { if (e.status !== 503) console.error('[Push] Aviso de venta:', e.message); });
@@ -184,3 +205,4 @@ module.exports.notifySale = notifySale;
 module.exports.avisarVenta = avisarVenta;
 module.exports.avisarBloqueo = avisarBloqueo;
 module.exports.enviarAviso = enviarAviso;
+module.exports.avisarRechazo = avisarRechazo;

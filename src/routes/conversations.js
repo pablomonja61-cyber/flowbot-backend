@@ -207,7 +207,7 @@ router.get('/', async (req, res, next) => {
       // Pantalla Ventas: ventas confirmadas + pagos que requieren seguimiento.
       // Los "pendientes" muy viejos se omiten para no llenar la lista.
       const hace14 = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-      query = query.or(`is_sale.eq.true,payment_status.in.(review,rejected,resolved),and(payment_status.eq.pending,payment_status_at.gte.${hace14})`);
+      query = query.or(`is_sale.eq.true,payment_status.in.(review,rejected,resolved),and(payment_status.eq.pending,payment_status_at.gte.${hace14}),and(payment_status.is.null,payment_requested_at.gte.${hace14})`);
     }
     if (typeof search === 'string' && search.trim()) {
       const termino = search.trim().slice(0, 60).replace(/[,()%*\\]/g, ' ').trim();
@@ -234,8 +234,11 @@ router.get('/', async (req, res, next) => {
     (data || []).forEach(c => { c.finished = estaFinalizada(c); });
     if (payments === 'true') {
       (data || []).forEach(c => {
-        if (!c.payment_status && c.is_sale) c.payment_status = 'approved';
-        c.payment_amount = c.sale_amount ?? c.suggested_sale_amount ?? null;
+        // Si ya pagó, sale de pendientes y de rechazados (la venta manda)
+        if (c.is_sale && c.payment_status !== 'resolved') c.payment_status = 'approved';
+        if (!c.payment_status && c.payment_requested_at && !c.is_sale) c.payment_status = 'pedido';
+        // Monto esperado: la venta, lo que leyó la IA o el último precio que se le dio al cliente
+        c.payment_amount = c.sale_amount ?? c.suggested_sale_amount ?? c.active_price ?? null;
         c.payment_method = c.sale_method || c.pending_payment_method || null;
         c.payment_date = c.sale_at || c.payment_status_at || c.last_message_at || null;
         c.payment_operation_code = c.operation_code || c.suggested_operation_code || null;

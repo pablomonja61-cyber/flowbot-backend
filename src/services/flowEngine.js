@@ -164,6 +164,8 @@ async function marcarEstadoPago(conversationId, status, reason) {
     await supabase.from('conversations').update({
       payment_status: status, payment_reason: reason || null, payment_status_at: new Date().toISOString()
     }).eq('id', conversationId).or('is_sale.is.null,is_sale.eq.false');
+    // Aviso al celular cuando Nubify rechaza un pago
+    if (status === 'rejected') { try { require('../routes/push').avisarRechazo(conversationId); } catch (_) {} }
   } catch (e) { console.error('[Pago] No se pudo guardar el estado de pago:', e.message); }
 }
 
