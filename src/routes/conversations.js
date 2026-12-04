@@ -305,12 +305,14 @@ router.get('/:id/messages', async (req, res, next) => {
       .eq('user_id', req.user.id)
       .single();
     if (!conv) return res.status(404).json({ error: 'Conversación no encontrada' });
-    const { data, error } = await supabase
-      .from('messages')
-      .select('*')
-      .eq('conversation_id', req.params.id)
-      .order('created_at', { ascending: true });
+    // Se piden los más NUEVOS primero (la base corta en 1000 filas por
+    // consulta): antes salían los 1000 más viejos y los últimos no se veían.
+    const limite = Math.min(Math.max(parseInt(req.query.limit, 10) || 1000, 1), 1000);
+    let q = supabase.from('messages').select('*').eq('conversation_id', req.params.id);
+    if (req.query.after) q = q.gt('created_at', String(req.query.after));
+    const { data: desc, error } = await q.order('created_at', { ascending: false }).limit(limite);
     if (error) throw error;
+    const data = (desc || []).reverse();
     // Marcar como leído no necesita bloquear la respuesta — el usuario
     // ya tiene sus mensajes, esto puede terminar de guardarse en paralelo.
     supabase.from('conversations').update({ unread_count: 0 }).eq('id', req.params.id).then(() => {}).catch(() => {});

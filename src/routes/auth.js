@@ -264,7 +264,7 @@ router.get('/me', authMiddleware, async (req, res, next) => {
 // Lo usa la pantalla "Mi perfil": datos personales (nombre, foto) o cambio de contraseña.
 router.put('/me', authMiddleware, async (req, res, next) => {
   try {
-    const { name, avatar_url, email, current_password, new_password } = req.body || {};
+    const { name, avatar_url, email, phone, current_password, new_password } = req.body || {};
     const { data: actual } = await supabase.from('users').select('*').eq('id', req.user.id).single();
     if (!actual) return res.status(404).json({ error: 'Usuario no encontrado' });
 
@@ -296,6 +296,10 @@ router.put('/me', authMiddleware, async (req, res, next) => {
         catch { return res.status(400).json({ error: 'La foto no es válida.' }); }
       }
       updates.avatar_url = avatar_url;
+    }
+    if (phone !== undefined) {
+      const tel = String(phone || '').replace(/[^\d+ ]/g, '').trim().slice(0, 25);
+      updates.phone = tel || null;
     }
     if (!Object.keys(updates).length) return res.json(actual);
 
