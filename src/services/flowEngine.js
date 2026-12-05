@@ -1334,6 +1334,7 @@ async function processIncomingImageCloud(connection, contactPhone, mediaId, conv
 
   await saveMessage(conversation.id, '[Imagen recibida - posible comprobante]', 'inbound', 'image', publicMediaUrl);
   if (!(await plans.botPermitido(userId))) return; // cuenta suspendida: se guarda pero el bot no responde
+  if (conversation.manual_paused) return; // pausado desde el chat
 
   if (conversation.flow_active === false) return;
   if (!imageBuffer) return;

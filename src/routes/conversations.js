@@ -195,7 +195,7 @@ router.get('/', async (req, res, next) => {
       .from('conversations')
       .select(`
         id, contact_phone, contact_name, last_message,
-        last_message_at, unread_count, status, connection_id, tag, manual_tags, profile_pic_url, flow_active, is_blocked, finished_at, last_message_direction, bot_ever_responded, ever_replied,
+        last_message_at, unread_count, status, connection_id, tag, manual_tags, profile_pic_url, flow_active, is_blocked, finished_at, last_message_direction, bot_ever_responded, ever_replied, assigned_to, department_id, notes, contact_extra, contact_email, manual_paused, created_at, current_flow_id,
         is_sale, sale_amount, sale_amount_original, sale_currency, sale_method, sale_at, operation_code, meta_event_status, sale_closed_by,
         payment_status, payment_reason, payment_status_at, payment_requested_at, payment_resolved_from, suggested_sale_amount, suggested_operation_code, pending_payment_method,
         current_flow_id, ad_id, ad_name, campaign_name, ctwa_clid, ad_source_url, ad_headline, ad_image_url,
@@ -1571,6 +1571,34 @@ router.patch('/:id/block', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ── PATCH /api/conversations/:id/info ─────────────────────────
+// Lo que se edita desde el panel derecho del chat: asignación, departamento,
+// notas, datos del contacto, pausa del bot y reabrir/finalizar.
+router.patch('/:id/info', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const { data: conv } = await supabase.from('conversations').select('id').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    if (!conv) return res.status(404).json({ error: 'Conversación no encontrada' });
+    const c = {};
+    const txt = (v, n) => (v === null || v === undefined ? null : String(v).trim().slice(0, n) || null);
+    if (b.assigned_to !== undefined) { c.assigned_to = txt(b.assigned_to, 120); if (c.assigned_to) c.status = 'active'; }
+    if (b.department_id !== undefined) c.department_id = txt(b.department_id, 120);
+    if (b.contact_name !== undefined) c.contact_name = txt(b.contact_name, 120);
+    if (b.contact_email !== undefined) c.contact_email = txt(b.contact_email, 160);
+    if (Array.isArray(b.manual_tags)) c.manual_tags = b.manual_tags.map(t => String(t).trim().slice(0, 60)).filter(Boolean).slice(0, 50);
+    if (Array.isArray(b.notes)) c.notes = b.notes.slice(0, 200).map(n => ({ id: String(n.id || '').slice(0, 40), x: String(n.x || '').slice(0, 2000), ts: Number(n.ts) || Date.now(), by: String(n.by || '').slice(0, 120) })).filter(n => n.x);
+    if (Array.isArray(b.contact_extra)) c.contact_extra = b.contact_extra.slice(0, 50).map(f => ({ k: String(f.k || '').slice(0, 80), v: String(f.v || '').slice(0, 500) })).filter(f => f.k);
+    if (b.paused !== undefined) { c.manual_paused = !!b.paused; c.flow_active = !b.paused; if (b.paused) c.flow_paused_at = new Date().toISOString(); }
+    if (b.reopen) { c.finished_at = null; c.status = 'open'; }
+    if (b.status && ['open', 'active', 'closed'].includes(b.status)) { c.status = b.status; if (b.status === 'closed') c.finished_at = new Date().toISOString(); }
+    if (!Object.keys(c).length) return res.status(400).json({ error: 'No hay nada que guardar' });
+    const { data, error } = await supabase.from('conversations').update(c).eq('id', req.params.id).select('id, assigned_to, department_id, notes, contact_extra, contact_email, contact_name, manual_tags, manual_paused, flow_active, status, finished_at').single();
+    if (error) throw error;
+    if (b.paused === true || b.status === 'closed') { try { await require('../services/flowEngine').cancelFollowups(req.params.id); } catch (_) {} }
+    res.json({ data });
+  } catch (err) { next(err); }
+});
+
 // ── POST /api/conversations/:id/finish ────────────────────────
 // Finalizar la conversación: detiene el flujo en curso y cancela los seguimientos pendientes.
 // Si el cliente vuelve a escribir, la conversación se reabre sola (y un disparador puede iniciar un flujo nuevo).
@@ -1704,7 +1732,7 @@ router.get('/:id', async (req, res, next) => {
   try {
     if (!/^[0-9a-fA-F-]{36}$/.test(req.params.id)) return next();
     const { data, error } = await supabase.from('conversations')
-      .select(`id, contact_phone, contact_name, last_message, last_message_at, unread_count, status, connection_id, tag, manual_tags, profile_pic_url, flow_active, is_blocked, finished_at, last_message_direction, bot_ever_responded, ever_replied,
+      .select(`id, contact_phone, contact_name, last_message, last_message_at, unread_count, status, connection_id, tag, manual_tags, profile_pic_url, flow_active, is_blocked, finished_at, last_message_direction, bot_ever_responded, ever_replied, assigned_to, department_id, notes, contact_extra, contact_email, manual_paused, created_at,
         is_sale, sale_amount, sale_amount_original, sale_currency, sale_method, sale_at, operation_code, meta_event_status, sale_closed_by, suggested_sale_amount, suggested_operation_code,
         current_flow_id, ad_id, ad_name, campaign_name, ctwa_clid, ad_source_url, ad_headline, ad_image_url, connections(name)`)
       .eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();

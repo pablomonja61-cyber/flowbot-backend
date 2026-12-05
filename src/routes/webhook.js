@@ -369,6 +369,8 @@ async function processIncomingMessage(phoneNumberId, contactPhone, userMessage, 
     console.log(`[Webhook] 🚫 Chat bloqueado — sin respuesta del bot (${conversation.id})`);
     return;
   }
+  // Pausado a mano desde el chat: el mensaje queda guardado, pero el bot no responde.
+  if (conversation.manual_paused) { console.log(`[Webhook] ⏸ Chat pausado — sin respuesta del bot (${conversation.id})`); return; }
   // Cuenta suspendida (prueba terminada o plan vencido): el mensaje queda guardado, pero el bot no responde.
   if (!(await plans.botPermitido(userId))) {
     console.log(`[Webhook] ⏸ Cuenta suspendida — mensaje guardado sin respuesta del bot (user ${userId})`);

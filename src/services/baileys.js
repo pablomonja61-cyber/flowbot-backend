@@ -2066,6 +2066,7 @@ async function processBaileysMessage(connectionId, userId, sock, contactPhone, u
 
   await saveMsg(conversation.id, isImage ? '[Imagen recibida]' : userMessage, 'inbound', isImage ? 'image' : 'text');
   if (!(await plans.botPermitido(userId))) return; // cuenta suspendida: se guarda pero el bot no responde
+  if (conversation.manual_paused) return; // pausado desde el chat: se guarda pero el bot no responde
 
   // Antes de aplicar el apagado de IA o revisar si hay un flujo pausado,
   // chequeamos si el mensaje coincide con CUALQUIER disparador activo
