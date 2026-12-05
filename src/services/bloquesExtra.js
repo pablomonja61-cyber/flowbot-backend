@@ -363,7 +363,10 @@ function cuandoSigue(d, ahora = new Date(), zona = 'America/Lima') {
   }
   // Horarios: espera al próximo tramo activo
   const sc = d.schedule || {};
-  const dias = Array.isArray(sc.days) ? sc.days : Array.isArray(sc) ? sc : [];
+  let dias = Array.isArray(sc.days) ? sc.days : Array.isArray(sc) ? sc : (sc.days && typeof sc.days === 'object')
+    ? [0, 1, 2, 3, 4, 5, 6].map(i => sc.days[i] || sc.days[String(i)] || null) : [];
+  // "Usar horarios de funcionamiento" (Configuración › Empresa)
+  if (sc.useWork && Array.isArray(d.__workDays)) dias = d.__workDays.map(x => x && { on: !!x.on, ranges: [[x.from || '09:00', x.to || '18:00']] });
   if (!dias.some(x => x && x.on)) return null;
   const local = new Date(ahora.toLocaleString('en-US', { timeZone: zona }));
   const desfase = ahora.getTime() - local.getTime();
@@ -394,6 +397,8 @@ async function ejecutarIntervalo(nodo, ctx) {
   try {
     const { data } = await supabase.from('user_settings').select('data').eq('user_id', ctx.userId).maybeSingle();
     zona = data?.data?.settingsData?.company?.timezone || zona;
+    const wh = data?.data?.settingsData?.workHours;
+    if (wh && Array.isArray(wh.days)) d.__workDays = wh.days;
   } catch { }
   const cuando = cuandoSigue(d, new Date(), zona);
   if (!cuando) return { hecho: true };
