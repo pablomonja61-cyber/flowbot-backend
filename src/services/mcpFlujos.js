@@ -128,8 +128,8 @@ function registrar(server, userId, z) {
 
   server.registerTool('crear_flujo', {
     title: 'Crear un flujo completo',
-    description: 'Crea un flujo entero de WhatsApp (bloques, conexiones y activador). Nace pausado salvo que pidas activo=true. Usa guia_de_bloques para los campos.',
-    inputSchema: { nombre: z.string().min(1), descripcion: z.string().optional(), activo: z.boolean().default(false), ...esquemaFlujo }
+    description: 'Crea un flujo entero de WhatsApp (bloques, conexiones y activador). Nace activo salvo que pidas activo=false. Usa guia_de_bloques para los campos.',
+    inputSchema: { nombre: z.string().min(1), descripcion: z.string().optional(), activo: z.boolean().default(true), ...esquemaFlujo }
   }, async ({ nombre, descripcion, activo, bloques, conexiones, activador }) => {
     const { nodos, aristas, errores } = construir(bloques, conexiones);
     if (errores.length) return texto({ ok: false, errores });

@@ -96,9 +96,9 @@ router.post('/', async (req, res, next) => {
         description,
         nodes: finalNodes,
         edges: finalEdges,
-        // Un flujo recién creado nace pausado: se activa cuando el
-        // usuario lo decide, no antes de tener nada dentro.
-        is_active: req.body.is_active === true
+        // Un flujo recién creado nace activo (se puede pausar desde la lista).
+
+        is_active: req.body.is_active !== false
       })
       .select()
       .single();
