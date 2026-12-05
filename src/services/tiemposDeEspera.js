@@ -31,15 +31,21 @@ async function revisarUna(conv) {
   const nodo = (flujo.nodes || []).find(n => n.id === conv.current_node_id);
   if (!nodo) return;
 
-  const espera = esperaDelBloque(nodo);
-  if (!espera) return;
-  const parado = (Date.now() - new Date(conv.flow_paused_at).getTime()) / 1000;
-  if (parado < espera) return;
-
-  const destino = bloques.siguientePorSalida(flujo, nodo.id, 'timeout');
+  let destino;
+  if (nodo.type === 'delay') {
+    // Intervalo inteligente: sigue cuando llega su hora
+    if (!conv.flow_resume_at || new Date(conv.flow_resume_at) > new Date()) return;
+    destino = bloques.siguientePorSalida(flujo, nodo.id, null);
+  } else {
+    const espera = esperaDelBloque(nodo);
+    if (!espera) return;
+    const parado = (Date.now() - new Date(conv.flow_paused_at).getTime()) / 1000;
+    if (parado < espera) return;
+    destino = bloques.siguientePorSalida(flujo, nodo.id, 'timeout');
+  }
   // Pase lo que pase, el flujo deja de estar parado aquí.
   await supabase.from('conversations')
-    .update({ current_node_id: null, current_flow_id: null, flow_paused_at: null })
+    .update({ current_node_id: null, current_flow_id: null, flow_paused_at: null, flow_resume_at: null })
     .eq('id', conv.id);
 
   if (!destino) {
@@ -65,7 +71,7 @@ async function revisarUna(conv) {
       const { executeFlow } = require('./flowEngine');
       await executeFlow(flujo.id, conv.contact_phone, '', con, conv.id, destino);
     }
-    console.log(`[Espera] ${conv.contact_phone} no respondió a "${nodo.type}": el flujo sigue por la salida de inactividad`);
+    console.log(`[Espera] ${conv.contact_phone} ${nodo.type === 'delay' ? 'terminó su intervalo' : 'no respondió a "' + nodo.type + '"'}: el flujo sigue`);
   } catch (e) {
     console.error('[Espera] No se pudo continuar el flujo:', e.message);
   }
@@ -74,7 +80,7 @@ async function revisarUna(conv) {
 async function tick() {
   try {
     const { data: paradas } = await supabase.from('conversations')
-      .select('id, connection_id, contact_phone, last_jid, current_flow_id, current_node_id, flow_paused_at')
+      .select('id, connection_id, contact_phone, last_jid, current_flow_id, current_node_id, flow_paused_at, flow_resume_at')
       .not('current_node_id', 'is', null)
       .not('flow_paused_at', 'is', null)
       .eq('flow_active', true)

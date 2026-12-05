@@ -234,11 +234,25 @@ async function sendRawTextBaileys(sock, jid, text) {
   await sock.sendMessage(jid, { text });
 }
 
+/** "Enviar como respuesta al mensaje del lead" por QR. */
+async function citaPendienteQR(conversationId, jid) {
+  if (!conversationId) return null;
+  try {
+    const { data } = await supabase.from('conversations').select('flow_vars, last_in_wa_id').eq('id', conversationId).maybeSingle();
+    const n = Number(data?.flow_vars?.__citar) || 0;
+    if (n <= 0 || !data.last_in_wa_id) return null;
+    await supabase.from('conversations').update({ flow_vars: { ...data.flow_vars, __citar: n - 1 } }).eq('id', conversationId);
+    const { data: m } = await supabase.from('messages').select('content').eq('conversation_id', conversationId).eq('direction', 'inbound').order('created_at', { ascending: false }).limit(1);
+    return { key: { remoteJid: jid, id: data.last_in_wa_id, fromMe: false }, message: { conversation: (m && m[0] && m[0].content) || '' } };
+  } catch { return null; }
+}
+
 async function sendText(sock, jid, text, conversationId) {
   if (!text || !text.trim()) return;
   try {
     await showTyping(sock, jid, text.length);
-    await sock.sendMessage(jid, { text });
+    const cita = await citaPendienteQR(conversationId, jid);
+    await sock.sendMessage(jid, { text }, cita ? { quoted: cita } : undefined);
     await saveMsg(conversationId, text, 'outbound', 'text');
     console.log(`[Baileys] ✓ Texto: ${text.slice(0, 60)}`);
   } catch (e) {
@@ -268,7 +282,12 @@ function canalQR(sock, jid, conversationId) {
     },
     lista: null,
     plantilla: null,
-    variables: vars
+    variables: vars,
+    reaccionar: async emoji => {
+      const { data } = await supabase.from('conversations').select('last_in_wa_id').eq('id', conversationId).maybeSingle();
+      if (!data?.last_in_wa_id) return;
+      await sock.sendMessage(jid, { react: { text: emoji, key: { remoteJid: jid, id: data.last_in_wa_id, fromMe: false } } });
+    }
   };
 }
 
@@ -840,7 +859,7 @@ async function executeFlowBaileys(flowId, sock, jid, contactPhone, userMessage, 
       case 'notification':
       case 'notify': {
         const notifyPhone = (node.data?.phone || '').replace(/\D/g, '');
-        const msg = (node.data?.message || '').replace('{{phone}}', contactPhone);
+        const msg = await aplicarVariablesGlobales(conversationId, (node.data?.message || '').replace('{{phone}}', contactPhone));
         if (notifyPhone && msg) {
           try {
             await sock.sendMessage(`${notifyPhone}@s.whatsapp.net`, { text: msg });
@@ -1061,6 +1080,11 @@ async function continueFlowFromButtonBaileys(flowId, pausedNodeId, userResponse,
 
   const pausedNode = nodeMap[pausedNodeId];
   if (!pausedNode) return false;
+
+  // Intervalo en curso, buffer, guardar respuesta, reacción y cita
+  const pre = await bloques.alReanudar(pausedNode, { userId: flow.user_id, conversationId, contactPhone, userMessage: userResponse }, canalQR(sock, jid, conversationId));
+  if (pre.ignorar) return true;
+  userResponse = pre.texto;
 
   // ── Nodo Agente IA con "caminos de ruteo" configurados ────────
   // La IA (o un match simple de texto) decide cuál camino sigue
@@ -2368,6 +2392,15 @@ async function startQRSession(connectionId, userId) {
 
         const rawJid = msg.key.remoteJid || '';
         if (rawJid.includes('@g.us')) continue;
+
+        // Se recuerda el último mensaje del cliente (para reaccionar o citarlo desde el flujo)
+        if (msg.key.id) {
+          const numUlt = rawJid.replace(/@.*/, '').replace(/[^0-9]/g, '');
+          try {
+            await supabase.from('conversations').update({ last_in_wa_id: msg.key.id }).eq('connection_id', connectionId)
+              .or(numUlt ? `contact_phone.eq.${numUlt},last_jid.eq.${rawJid}` : `last_jid.eq.${rawJid}`);
+          } catch (_) { }
+        }
 
         // ── FIX: limpiar @lid y caracteres no numéricos ──────
         let contactPhone = rawJid

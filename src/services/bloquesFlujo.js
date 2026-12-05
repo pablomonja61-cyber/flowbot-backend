@@ -18,6 +18,7 @@
 
 const axios = require('axios');
 const supabase = require('../models/supabase');
+const extra = require('./bloquesExtra');
 
 /* ── Utilidades ─────────────────────────────────────────────── */
 
@@ -185,10 +186,20 @@ const TIPOS = new Set([
   'ticket', 'pixel', 'payment', 'call', 'kie', 'country', 'access', 'sheets',
   'antiban', 'ordery',
   // los que antes solo existían en la API oficial
-  'condition', 'tag', 'label', 'wait', 'chat_status', 'kanban', 'sale', 'http', 'split'
+  'condition', 'tag', 'label', 'wait', 'chat_status', 'kanban', 'sale', 'http', 'split',
+  // los que el motor reenvía aquí cuando vienen del editor nuevo
+  'ai_block', 'smart_delay'
 ]);
 
 const esBloqueCompartido = tipo => TIPOS.has(tipo);
+
+/** Bloques del editor nuevo que comparten tipo con uno viejo. */
+function remapear(nodo) {
+  const d = nodo.data || {};
+  if (nodo.type === 'ai' && d.block === 'ia') return { ...nodo, type: 'ai_block' };
+  if (nodo.type === 'delay' && ((d.kind && d.kind !== 'interval') || Number(d.seconds) > 30)) return { ...nodo, type: 'smart_delay' };
+  return nodo;
+}
 
 async function ejecutarBloque(nodo, ctx, canal) {
   const tipo = nodo.type;
@@ -414,31 +425,13 @@ async function ejecutarBloque(nodo, ctx, canal) {
     }
 
     /* ── Kie.ai: genera audio/imagen/video si hay clave ───────── */
-    case 'kie': {
-      const ajustes = await leerAjustes(userId);
-      const integraciones = ajustes?.settingsData?.integrations || [];
-      const cred = integraciones.find(i => i && String(i.prov || '').toLowerCase() === 'kie' && i.active !== false);
-      const clave = cred && (cred.key || cred.token);
-      if (!clave) {
-        console.warn('[Bloque] Kie.ai: falta la clave en Integraciones');
-        return { hecho: true, handle: 'failure' };
-      }
-      try {
-        const r = await axios.post('https://api.kie.ai/api/v1/generate', {
-          model: d.kind === 'video' ? 'veo' : d.kind === 'music' ? 'suno' : d.kind === 'audio' ? 'elevenlabs' : 'image',
-          prompt: await canal.variables(String(d.prompt || ''))
-        }, { headers: { Authorization: `Bearer ${clave}` }, timeout: 60000, validateStatus: () => true });
-        const url = r.data && (r.data.url || (r.data.data && r.data.data.url));
-        if (r.status >= 400 || !url) { console.error('[Bloque] Kie.ai respondió', r.status); return { hecho: true, handle: 'failure' }; }
-        if (d.kind === 'audio' || d.kind === 'music') await canal.audio(url);
-        else if (d.kind === 'video') await canal.video(url, '');
-        else await canal.imagen(url, '');
-        return { hecho: true, handle: 'success' };
-      } catch (e) {
-        console.error('[Bloque] Kie.ai falló:', e.message);
-        return { hecho: true, handle: 'failure' };
-      }
-    }
+    case 'kie': return extra.ejecutarKie(d, ctx, canal);
+
+    /* ── Bloque de IA configurado en el nodo ──────────────────── */
+    case 'ai_block': return extra.ejecutarIA(d, ctx, canal);
+
+    /* ── Intervalo inteligente (puede esperar días) ───────────── */
+    case 'smart_delay': return extra.ejecutarIntervalo(nodo, ctx);
 
     /* ── Condicional: una o varias reglas ─────────────────────── */
     case 'condition': {
@@ -533,52 +526,20 @@ async function ejecutarBloque(nodo, ctx, canal) {
       if (d.product) cambios.sale_product = d.product;
       if (cliente && !/[{}]/.test(cliente)) cambios.sale_client = cliente;
       await supabase.from('conversations').update(cambios).eq('id', conversationId);
-      try { require("../routes/push").avisarVenta(userId, conversationId); } catch (_) {}
+      await extra.guardarVars(conversationId, { 'venda.valor': monto || '', 'venda.cliente': cliente || '', 'venda.moeda': cambios.sale_currency || '', 'produto.nome': d.product_name || '' });
+      const titulo = d.notif_title ? String(await canal.variables(String(d.notif_title))).trim() : '';
+      const subtitulo = d.notif_body ? String(await canal.variables(String(d.notif_body))).trim() : '';
+      if (titulo || subtitulo) await extra.guardarVars(conversationId, { 'venda.titulo_push': titulo, 'venda.subtitulo_push': subtitulo });
+      try { require("../routes/push").avisarVenta(userId, conversationId, titulo || subtitulo ? { title: titulo, body: subtitulo } : null); } catch (_) {}
       console.log('[Bloque] Venta registrada desde el flujo');
       return { hecho: true };
     }
 
     /* ── Integración HTTP ─────────────────────────────────────── */
-    case 'http': {
-      const url = String(d.url || '').trim();
-      if (!urlExternaPermitida(url)) {
-        console.warn('[Bloque] URL no permitida en Integración:', url);
-        return { hecho: true, handle: 'failure' };
-      }
-      try {
-        const metodo = String(d.method || 'POST').toUpperCase();
-        const cabeceras = { 'Content-Type': 'application/json', ...(d.headers || {}) };
-        const cuerpo = d.body === undefined
-          ? { phone: contactPhone, message: userMessage, conversation_id: conversationId }
-          : d.body;
-        const r = await axios({
-          method: metodo, url, headers: cabeceras,
-          data: metodo === 'GET' ? undefined : cuerpo,
-          params: metodo === 'GET' ? cuerpo : undefined,
-          timeout: 10000, maxRedirects: 0, validateStatus: () => true
-        });
-        console.log(`[Bloque] Integración ${metodo} ${url} → ${r.status}`);
-        return { hecho: true, handle: r.status < 400 ? 'success' : 'failure' };
-      } catch (e) {
-        console.error('[Bloque] Falló la integración:', e.message);
-        return { hecho: true, handle: 'failure' };
-      }
-    }
+    case 'http': return extra.ejecutarHttp(d, ctx, canal, urlExternaPermitida);
 
     /* ── Distribuidor ─────────────────────────────────────────── */
-    case 'split': {
-      const salidas = (ctx.flow.edges || []).filter(e => e.source === nodo.id);
-      if (!salidas.length) return { hecho: true, fin: true };
-      const pesos = d.weights || {};
-      const total = salidas.reduce((a, e) => a + (Number(pesos[e.sourceHandle || e.id]) || 1), 0);
-      let tirada = Math.random() * total;
-      let elegida = salidas[salidas.length - 1];
-      for (const e of salidas) {
-        tirada -= (Number(pesos[e.sourceHandle || e.id]) || 1);
-        if (tirada <= 0) { elegida = e; break; }
-      }
-      return { hecho: true, handle: elegida.sourceHandle || null, destino: elegida.target || null };
-    }
+    case 'split': return extra.ejecutarDistribuidor(nodo, ctx);
   }
 
   return { hecho: false };
@@ -653,6 +614,8 @@ function salidaAlReanudar(nodo, respuesta) {
 }
 
 module.exports = {
+  remapear,
+  alReanudar: extra.alReanudar, probarHttp: (b) => extra.probarHttp(b, urlExternaPermitida),
   ejecutarBloque, esBloqueCompartido, siguientePorSalida, salidaAlReanudar,
   aNumero, aSegundos, urlExternaPermitida
 };

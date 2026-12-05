@@ -83,6 +83,13 @@ async function manejarEstadoMensaje(phoneNumberId, st) {
 
 // Visto (doble check azul): WhatsApp avisa cuando el cliente leyó; todo lo
 // enviado hasta ese momento queda como leído en Chat en vivo.
+async function recordarUltimoMensaje(phoneNumberId, contactPhone, waId) {
+  const { data: cons } = await supabase.from('connections').select('id').eq('phone_number_id', phoneNumberId);
+  const ids = (cons || []).map(c => c.id);
+  if (!ids.length) return;
+  await supabase.from('conversations').update({ last_in_wa_id: waId }).in('connection_id', ids).eq('contact_phone', contactPhone);
+}
+
 async function marcarLeido(phoneNumberId, st) {
   const destino = st.recipient_id || st.recipient_user_id;
   if (!destino) return;
@@ -135,6 +142,9 @@ router.post('/whatsapp', async (req, res) => {
             console.error('[Webhook] ⚠️ contactPhone vino vacío — mensaje completo:', JSON.stringify(msg));
             continue;
           }
+
+          // Se recuerda el último mensaje del cliente (para reaccionar o citarlo desde el flujo)
+          if (msg.id) await recordarUltimoMensaje(phoneNumberId, contactPhone, msg.id).catch(() => {});
 
           if (msg.type === 'image') {
             enqueueForContact(queueKey, () => processIncomingImageMessage(phoneNumberId, contactPhone, msg)).catch(err => {

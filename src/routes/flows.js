@@ -29,6 +29,14 @@ function regenerateNodeIds(nodes = [], edges = []) {
 }
 
 // ── GET /api/flows ───────────────────────────────────────────
+// "Probar petición" del bloque Integración (desde el servidor, nunca a la red interna)
+router.post('/probar-http', async (req, res, next) => {
+  try {
+    const { method, url, headers, body } = req.body || {};
+    res.json(await require('../services/bloquesFlujo').probarHttp({ method, url: String(url || '').trim(), headers, body }));
+  } catch (e) { next(e); }
+});
+
 router.get('/', async (req, res, next) => {
   try {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');

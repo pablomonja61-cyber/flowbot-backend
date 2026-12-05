@@ -89,7 +89,7 @@ router.delete('/subscriptions', async (req, res, next) => {
 });
 // Call this after committing a confirmed sale, including sales approved by the AI.
 // The frontend also calls /sale as a fallback while a session is open.
-async function notifySale(userId, conversationId) {
+async function notifySale(userId, conversationId, propio) {
   const config = vapid();
   if (!config) fail('Las notificaciones push aún no están configuradas.', 503);
   if (typeof conversationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)) fail('Selecciona una conversación válida.');
@@ -100,7 +100,10 @@ async function notifySale(userId, conversationId) {
   const { data: subscriptions, error } = await supabase.from('push_subscriptions').select('id,endpoint,subscription').eq('user_id', userId);
   if (error) throw error;
   const eventKey = String(sale.id) + ':' + String(sale.sale_at || 'approved');
-  const payload = JSON.stringify(notification(sale));
+  const base = notification(sale);
+  if (propio && propio.title) base.title = String(propio.title).slice(0, 120);
+  if (propio && propio.body) base.body = String(propio.body).slice(0, 240);
+  const payload = JSON.stringify(base);
   let sent = 0, skipped = 0, retry = 0;
   for (const device of subscriptions) {
     if (!validSubscription(device.subscription)) { skipped++; continue; }
@@ -185,8 +188,8 @@ async function avisarRechazo(conversationId) {
   } catch (e) { console.error('[Push] No se pudo avisar el rechazo:', e.message); }
 }
 /* Aviso de venta: nunca debe romper el registro de la venta. */
-function avisarVenta(userId, conversationId) {
-  notifySale(userId, conversationId).catch(e => { if (e.status !== 503) console.error('[Push] Aviso de venta:', e.message); });
+function avisarVenta(userId, conversationId, propio) {
+  notifySale(userId, conversationId, propio).catch(e => { if (e.status !== 503) console.error('[Push] Aviso de venta:', e.message); });
 }
 async function release(claim) {
   const { error } = await supabase.from('push_deliveries').delete().eq('user_id', claim.user_id).eq('event_key', claim.event_key).eq('endpoint', claim.endpoint);

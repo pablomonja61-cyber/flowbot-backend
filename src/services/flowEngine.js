@@ -121,7 +121,7 @@ async function aplicarVariablesGlobales(conversationId, texto) {
     if (typeof texto !== 'string' || !conversationId || !texto.includes('{')) return texto;
     if (!/\{\{?\s*[a-zA-Z_][\w.]*\s*\}?\}/.test(texto)) return texto;
     const { data: conv } = await supabase.from('conversations')
-      .select('user_id, contact_name, contact_phone, ctwa_clid, ad_id, ad_source_url, ad_image_url').eq('id', conversationId).maybeSingle();
+      .select('user_id, contact_name, contact_phone, ctwa_clid, ad_id, ad_source_url, ad_image_url, flow_vars').eq('id', conversationId).maybeSingle();
     if (!conv?.user_id) return texto;
     const vars = { ..._variablesDeTiempo() };
     const nombre = (conv.contact_name || '').trim();
@@ -129,7 +129,9 @@ async function aplicarVariablesGlobales(conversationId, texto) {
     Object.assign(vars, {
       usernumber: telefono, full_name: nombre, first_name: nombre.split(/\s+/)[0] || '', phone_number: telefono,
       ctwa_clid: conv.ctwa_clid || '', source_id: conv.ad_id || '', source_url: conv.ad_source_url || '',
-      media_url: conv.ad_image_url || '', thumbnail_url: conv.ad_image_url || ''
+      media_url: conv.ad_image_url || '', thumbnail_url: conv.ad_image_url || '',
+      // Los mismos datos con los nombres que usa el editor
+      nombre: nombre, nome: nombre, name: nombre, telefono: telefono, phone: telefono, usuario: nombre
     });
     // Variables globales del usuario (caché 60 s)
     let entry = _cacheVarsGlobales.get(conv.user_id);
@@ -143,17 +145,28 @@ async function aplicarVariablesGlobales(conversationId, texto) {
       _cacheVarsGlobales.set(conv.user_id, entry);
     }
     Object.assign(vars, entry.vars);
-    // Campos personalizados del contacto: {{c_ciudad}}
-    if (/\{\{?\s*c_/i.test(texto) && conv.contact_phone) {
+    // Campos personalizados del contacto: {{c_ciudad}} o {ciudad}
+    if (conv.contact_phone) {
       const solo = String(conv.contact_phone).replace(/\D/g, '');
-      const { data: contactos } = await supabase.from('contacts').select('phone, custom_fields').eq('user_id', conv.user_id).in('phone', [conv.contact_phone, '+' + solo, solo]).limit(1);
-      const campos = contactos?.[0]?.custom_fields;
-      if (Array.isArray(campos)) for (const c of campos) if (c?.name) vars['c_' + _slugCampo(c.name)] = c.value ?? '';
+      const { data: contactos } = await supabase.from('contacts').select('phone, email, custom_fields').eq('user_id', conv.user_id).in('phone', [conv.contact_phone, '+' + solo, solo]).limit(1);
+      const contacto = contactos?.[0];
+      if (contacto?.email) vars.email = contacto.email;
+      const campos = contacto?.custom_fields;
+      if (Array.isArray(campos)) for (const c of campos) if (c?.name) {
+        vars['c_' + _slugCampo(c.name)] = c.value ?? '';
+        const llano = String(c.name).trim().toLowerCase();
+        if (!Object.hasOwn(vars, llano)) vars[llano] = c.value ?? '';
+      }
     }
-    return texto.replace(/\{\{\s*([a-zA-Z_][\w.]*)\s*\}\}|\{(g_[a-z_][a-z0-9_]*)\}/gi, (m, a, b) => {
+    // Variables que dejan los bloques del flujo: {ai.response}, {kie.ai.result_audio}, {comprovante.valor}…
+    const fv = conv.flow_vars && typeof conv.flow_vars === 'object' ? conv.flow_vars : {};
+    for (const [k, v] of Object.entries(fv)) vars[String(k).toLowerCase()] = v;
+    // {{variable}} siempre; {variable} solo si existe (así un JSON no se rompe)
+    return texto.replace(/\{\{\s*([a-zA-Z_][\w.]*)\s*\}\}|\{([a-zA-Z_][\w.]*)\}/g, (m, a, b) => {
       const key = (a || b).toLowerCase();
       const val = Object.hasOwn(vars, key) ? vars[key] : undefined;
-      return val === undefined || val === null ? m : String(val);
+      if (val === undefined || val === null) return m;
+      return typeof val === 'object' ? JSON.stringify(val) : String(val);
     });
   } catch (e) { return texto; }
 }
@@ -169,13 +182,26 @@ async function marcarEstadoPago(conversationId, status, reason) {
   } catch (e) { console.error('[Pago] No se pudo guardar el estado de pago:', e.message); }
 }
 
+/** "Enviar como respuesta al mensaje del lead": devuelve el id a citar y descuenta uno. */
+async function citaPendiente(conversationId) {
+  if (!conversationId) return null;
+  try {
+    const { data } = await supabase.from('conversations').select('flow_vars, last_in_wa_id').eq('id', conversationId).maybeSingle();
+    const n = Number(data?.flow_vars?.__citar) || 0;
+    if (n <= 0 || !data.last_in_wa_id) return null;
+    await supabase.from('conversations').update({ flow_vars: { ...data.flow_vars, __citar: n - 1 } }).eq('id', conversationId);
+    return data.last_in_wa_id;
+  } catch { return null; }
+}
+
 async function sendWhatsAppMessage(phoneNumberId, accessToken, to, message, conversationId) {
   message = await aplicarVariablesGlobales(conversationId, message);
   if (!message || !message.trim()) return;
   try {
+    const citar = await citaPendiente(conversationId);
     await axios.post(
       `https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`,
-      { messaging_product: 'whatsapp', ...destinatarioFields(to), type: 'text', text: { body: message } },
+      { messaging_product: 'whatsapp', ...destinatarioFields(to), type: 'text', text: { body: message }, ...(citar ? { context: { message_id: citar } } : {}) },
       { headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' } }
     );
     if (conversationId) await saveMessage(conversationId, message, 'outbound', 'text');
@@ -932,7 +958,14 @@ function canalOficial(phoneNumberId, accessToken, to, conversationId) {
     botones: (body, btns, o = {}) => sendWhatsAppButtons(phoneNumberId, accessToken, to, body, btns, conversationId, o.header || null, o.footer || null),
     lista: (body, boton, ops, o = {}) => sendWhatsAppList(phoneNumberId, accessToken, to, body, boton, ops, conversationId, o.footer || null),
     plantilla: (nombre, idioma) => sendWhatsAppTemplate(phoneNumberId, accessToken, to, nombre, idioma, conversationId),
-    variables: t => aplicarVariablesGlobales(conversationId, t)
+    variables: t => aplicarVariablesGlobales(conversationId, t),
+    reaccionar: async emoji => {
+      const { data } = await supabase.from('conversations').select('last_in_wa_id').eq('id', conversationId).maybeSingle();
+      if (!data?.last_in_wa_id) return;
+      await axios.post(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`,
+        { messaging_product: 'whatsapp', ...destinatarioFields(to), type: 'reaction', reaction: { message_id: data.last_in_wa_id, emoji } },
+        { headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' } });
+    }
   };
 }
 
@@ -964,8 +997,9 @@ async function executeFlow(flowId, contactPhone, userMessage, connection, conver
   let shouldPause = false;
 
   while (currentNodeId && !shouldPause) {
-    const node = nodeMap[currentNodeId];
+    let node = nodeMap[currentNodeId];
     if (!node) break;
+    node = bloques.remapear(node);
 
     console.log(`[Flow] Ejecutando nodo: ${node.type} (${node.id})`);
 
@@ -1115,7 +1149,7 @@ async function executeFlow(flowId, contactPhone, userMessage, connection, conver
       case 'notification':
       case 'notify': {
         const notifyPhone = (node.data?.phone || '').replace(/\D/g, '');
-        const msg = (node.data?.message || 'Nueva conversación: {{phone}}').replace('{{phone}}', contactPhone);
+        const msg = await aplicarVariablesGlobales(conversationId, (node.data?.message || 'Nueva conversación: {{phone}}').replace('{{phone}}', contactPhone));
         if (notifyPhone && msg) {
           await sendWhatsAppMessage(phoneNumberId, accessToken, notifyPhone, msg, null);
         }
@@ -1641,6 +1675,12 @@ async function continueFlowFromButton(flowId, pausedNodeId, userResponse, connec
   flow.nodes.forEach(n => { nodeMap[n.id] = n; });
   const pausedNode = nodeMap[pausedNodeId];
   if (!pausedNode) return false;
+
+  // Intervalo en curso, buffer, guardar respuesta, reacción y cita
+  const pre = await bloques.alReanudar(pausedNode, { userId: connection.user_id, conversationId, contactPhone, userMessage: userResponse },
+    canalOficial(connection.phone_number_id, connection.access_token, contactPhone, conversationId));
+  if (pre.ignorar) return true;
+  userResponse = pre.texto;
 
   if (pausedNode.type === 'ai' || pausedNode.type === 'ai_agent') {
     const paths = pausedNode.data?.paths || [];
