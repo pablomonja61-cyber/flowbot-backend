@@ -736,7 +736,8 @@ async function executeFlowBaileys(flowId, sock, jid, contactPhone, userMessage, 
 
           if (tipo === 'text' || tipo === 'texto') {
             const textoBase = item.text || item.content || '';
-            const text = elegirTextoConVariacion(item, textoBase);
+            let text = elegirTextoConVariacion(item, textoBase);
+            if (item.aiRewrite && text) text = await require('./voz').reescribirIA(conversationId, text, item.aiRewrite);
             if (text) await sendText(sock, jid, text, conversationId);
             textoNodoCompleto += ' ' + textoBase;
           } else if (tipo === 'image' || tipo === 'imagen') {

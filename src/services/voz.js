@@ -33,3 +33,31 @@ async function urlTTS(conversationId, tts) {
 }
 
 module.exports = { urlTTS };
+
+/* Mensaje de texto con IA: reescribe el texto con otras palabras antes de enviarlo
+   (mismo sentido, mismas {variables}). Si algo falla, se envía el original. */
+async function reescribirIA(conversationId, texto, ia) {
+  try {
+    if (!ia || !String(texto || '').trim()) return texto;
+    const fe = require('./flowEngine');
+    const { data: conv } = await supabase.from('conversations').select('user_id').eq('id', conversationId).maybeSingle();
+    if (!conv) return texto;
+    let prov = 'openai', key = '', model = 'gpt-4o-mini';
+    if (ia === 'nubify') {
+      if (!(await fe.iaPlataformaPermitida(conv.user_id))) return texto;
+      key = process.env.OPENAI_API_KEY;
+    } else {
+      const { data: c } = await supabase.from('ai_config').select('*').eq('user_id', conv.user_id).eq('id', ia).maybeSingle();
+      if (!c) return texto;
+      prov = ['claude', 'anthropic'].includes(c.provider) ? 'claude' : ['gemini', 'google'].includes(c.provider) ? 'gemini' : 'openai';
+      key = fe.resolveApiKey(c, prov); model = c.model || (prov === 'gemini' ? 'gemini-2.0-flash' : prov === 'claude' ? 'claude-sonnet-4-20250514' : 'gpt-4o-mini');
+    }
+    if (!key) return texto;
+    const sistema = 'Reescribe el mensaje del usuario con otras palabras, en el mismo idioma, con el mismo sentido, el mismo tono y una longitud parecida. Mantén exactamente igual todo lo que esté entre llaves como {nombre}, los enlaces, los números y los emojis. Responde solo con el mensaje reescrito, sin comillas ni explicaciones.';
+    const r = await fe.callAIProvider(prov, key, model, sistema, [{ role: 'user', content: String(texto) }], 600);
+    const nuevo = String((r && (r.text || r.content || r)) || '').trim();
+    return nuevo && typeof nuevo === 'string' && nuevo.length < String(texto).length * 3 + 50 ? nuevo : texto;
+  } catch (e) { console.error('[IA] No se pudo reescribir el mensaje:', e.message); return texto; }
+}
+
+module.exports.reescribirIA = reescribirIA;
