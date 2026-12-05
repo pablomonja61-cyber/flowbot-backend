@@ -142,6 +142,9 @@ function buildServer(userId) {
     return { content: [{ type: 'text', text: JSON.stringify(data || [], null, 2) }] };
   });
 
+  // Flujos: crear y editar flujos completos
+  require('../services/mcpFlujos').registrar(server, userId, z);
+
   return server;
 }
 
