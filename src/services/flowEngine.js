@@ -1037,7 +1037,8 @@ async function executeFlow(flowId, contactPhone, userMessage, connection, conver
             await sendWhatsAppVideo(phoneNumberId, accessToken, to, item.url || '', elegirTextoConVariacion(item, captionBase), conversationId);
             textoNodoCompleto += ' ' + captionBase;
           } else if (tipo === 'audio') {
-            await sendWhatsAppAudio(phoneNumberId, accessToken, to, item.url || '', conversationId);
+            const urlAudio = item.tts ? (await require('./voz').urlTTS(conversationId, item.tts)) || item.url || '' : item.url || '';
+            if (urlAudio) await sendWhatsAppAudio(phoneNumberId, accessToken, to, urlAudio, conversationId);
           } else if (tipo === 'doc' || tipo === 'document' || tipo === 'documento') {
             await sendWhatsAppDocument(phoneNumberId, accessToken, to, item.url || '', item.fileName || item.name || '', conversationId);
             textoNodoCompleto += ' ' + (item.fileName || item.name || '');

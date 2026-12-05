@@ -12,7 +12,8 @@ router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }
 
 const PROVEEDORES = {
   xpag: { publico: true },       // Client ID + Client Secret
-  elevenlabs: { publico: false } // API key
+  elevenlabs: { publico: false }, // API key
+  utmify: { publico: false }      // Credencial de API (x-api-token)
 };
 
 function llave() {
@@ -49,7 +50,7 @@ router.post('/', async (req, res, next) => {
     const nombre = String(name || '').trim().slice(0, 80);
     const sec = String(secret || '').trim();
     if (!nombre) return res.status(400).json({ error: 'Escribe un nombre.' });
-    if (sec.length < 8) return res.status(400).json({ error: provider === 'xpag' ? 'Pega el Client Secret.' : 'Pega la clave de API.' });
+    if (sec.length < 8) return res.status(400).json({ error: provider === 'xpag' ? 'Pega el Client Secret.' : provider === 'utmify' ? 'Pega la credencial de API.' : 'Pega la clave de API.' });
     const pid = String(public_id || '').trim().slice(0, 200);
     if (p.publico && !pid) return res.status(400).json({ error: 'Pega el Client ID.' });
     const { data, error } = await supabase.from('integration_keys').insert({
@@ -90,5 +91,20 @@ async function claveDe(userId, provider) {
   try { return { public_id: data.public_id, secret: descifrar(data.secret_enc) }; } catch { return null; }
 }
 
+/** Una clave concreta por su id (la que eligió el bloque). */
+async function claveId(userId, id) {
+  if (!id) return null;
+  const { data } = await supabase.from('integration_keys').select('id, provider, name, public_id, secret_enc').eq('user_id', userId).eq('id', id).eq('is_active', true).maybeSingle();
+  if (!data) return null;
+  try { return { id: data.id, provider: data.provider, name: data.name, public_id: data.public_id, secret: descifrar(data.secret_enc) }; } catch { return null; }
+}
+/** Todas las claves activas de un proveedor (para validar firmas de webhooks). */
+async function clavesDe(userId, provider) {
+  const { data } = await supabase.from('integration_keys').select('id, public_id, secret_enc').eq('user_id', userId).eq('provider', provider).eq('is_active', true);
+  return (data || []).map(r => { try { return { id: r.id, public_id: r.public_id, secret: descifrar(r.secret_enc) }; } catch { return null; } }).filter(Boolean);
+}
+
 module.exports = router;
 module.exports.claveDe = claveDe;
+module.exports.claveId = claveId;
+module.exports.clavesDe = clavesDe;

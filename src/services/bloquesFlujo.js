@@ -408,21 +408,7 @@ async function ejecutarBloque(nodo, ctx, canal) {
     }
 
     /* ── Pago por pasarela: solo si hay credenciales guardadas ── */
-    case 'payment': {
-      const ajustes = await leerAjustes(userId);
-      const integraciones = ajustes?.settingsData?.integrations || [];
-      const pasarela = String(d.gateway || d.gw || '').toLowerCase();
-      const cred = integraciones.find(i => i && String(i.prov || '').toLowerCase() === pasarela && i.active !== false);
-      if (!cred) {
-        console.warn(`[Bloque] Pago: no hay credenciales de "${pasarela || 'la pasarela'}" en Integraciones`);
-        return { hecho: true, handle: 'error' };
-      }
-      // Con credenciales, el cobro lo genera la pasarela. Mientras tanto se
-      // avisa por el log y se sale por "error" para que el flujo tenga a
-      // dónde ir en vez de quedarse mudo.
-      console.warn('[Bloque] Pago: la pasarela está registrada pero su cobro automático aún no está activo');
-      return { hecho: true, handle: 'error' };
-    }
+    case 'payment': return require('./cobros').ejecutarPago(d, { ...ctx, nodeId: nodo.id }, canal);
 
     /* ── Kie.ai: genera audio/imagen/video si hay clave ───────── */
     case 'kie': return extra.ejecutarKie(d, ctx, canal);
@@ -531,6 +517,7 @@ async function ejecutarBloque(nodo, ctx, canal) {
       const subtitulo = d.notif_body ? String(await canal.variables(String(d.notif_body))).trim() : '';
       if (titulo || subtitulo) await extra.guardarVars(conversationId, { 'venda.titulo_push': titulo, 'venda.subtitulo_push': subtitulo });
       try { require("../routes/push").avisarVenta(userId, conversationId, titulo || subtitulo ? { title: titulo, body: subtitulo } : null); } catch (_) {}
+      if (d.utmify) require('./cobros').enviarUtmify(userId, conversationId, { id: d.utmify, monto, moneda: cambios.sale_currency, producto: d.product_name || d.product, cliente }).catch(() => {});
       console.log('[Bloque] Venta registrada desde el flujo');
       return { hecho: true };
     }

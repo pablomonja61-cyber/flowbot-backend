@@ -5,6 +5,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const webhookRoutes = require('./routes/webhook');
 const hotmartRoutes = require('./routes/hotmart');
+const xpagRoutes = require('./routes/xpag');
 const authRoutes = require('./routes/auth');
 const flowRoutes = require('./routes/flows');
 const triggerRoutes = require('./routes/triggers');
@@ -76,6 +77,7 @@ app.get('/health', (req, res) => {
 // ── Rutas ───────────────────────────────────────────────────
 app.use('/webhook', webhookRoutes);
 app.use('/webhook', hotmartRoutes);
+app.use('/webhook', xpagRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/flows', flowRoutes);
 app.use('/api/triggers', triggerRoutes);

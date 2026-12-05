@@ -257,6 +257,16 @@ async function ejecutarIA(d, ctx, canal) {
   const prov = provPanel === 'gpt' || provPanel === 'nubify' ? 'openai' : provPanel === 'gemini' ? 'gemini' : provPanel;
   let key = String(await canal.variables(String(ui.key || ''))).trim();
   if (/^\{.*\}$/.test(key)) key = '';
+  // "Integración registrada": usa la clave guardada en Configuración → Integraciones.
+  if (!key && ui.auth === 'int' && provPanel !== 'nubify') {
+    try {
+      let q = supabase.from('ai_config').select('*').eq('user_id', ctx.userId);
+      q = ui.intId ? q.eq('id', ui.intId) : q.eq('is_active', true);
+      const { data: filas } = await q.limit(5);
+      const fila = (filas || []).find(f => prov === 'gemini' ? f.gemini_api_key : prov === 'openai' ? f.openai_api_key : f.claude_api_key) || (filas || [])[0];
+      if (fila) key = prov === 'gemini' ? fila.gemini_api_key : prov === 'openai' ? fila.openai_api_key : (fila.claude_api_key || '');
+    } catch (_) {}
+  }
   const plataforma = !key || provPanel === 'nubify';
   if (plataforma) {
     const { iaPlataformaPermitida } = require('./flowEngine');

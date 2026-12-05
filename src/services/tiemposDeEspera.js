@@ -53,10 +53,15 @@ async function revisarUna(conv) {
     return;
   }
 
+  await seguirFlujo(conv, flujo, destino);
+  console.log(`[Espera] ${conv.contact_phone} ${nodo.type === 'delay' ? 'terminó su intervalo' : 'no respondió a "' + nodo.type + '"'}: el flujo sigue`);
+}
+
+/** Continúa un flujo desde un bloque, por la conexión que tenga la conversación. */
+async function seguirFlujo(conv, flujo, destino) {
   const { data: con } = await supabase.from('connections')
     .select('*').eq('id', conv.connection_id).maybeSingle();
   if (!con) return;
-
   try {
     if (con.connection_type === 'qr') {
       const { executeFlowBaileys, activeSessions } = require('./baileys');
@@ -71,7 +76,6 @@ async function revisarUna(conv) {
       const { executeFlow } = require('./flowEngine');
       await executeFlow(flujo.id, conv.contact_phone, '', con, conv.id, destino);
     }
-    console.log(`[Espera] ${conv.contact_phone} ${nodo.type === 'delay' ? 'terminó su intervalo' : 'no respondió a "' + nodo.type + '"'}: el flujo sigue`);
   } catch (e) {
     console.error('[Espera] No se pudo continuar el flujo:', e.message);
   }
@@ -96,4 +100,4 @@ function arrancar(cada = 60000) {
   console.log('[Espera] Reloj de salidas por inactividad en marcha');
 }
 
-module.exports = { arrancar, tick, esperaDelBloque };
+module.exports = { arrancar, tick, esperaDelBloque, seguirFlujo };

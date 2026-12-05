@@ -748,7 +748,8 @@ async function executeFlowBaileys(flowId, sock, jid, contactPhone, userMessage, 
             await sendVideoMsg(sock, jid, item.url || '', elegirTextoConVariacion(item, captionBase), conversationId);
             textoNodoCompleto += ' ' + captionBase;
           } else if (tipo === 'audio') {
-            await sendAudioMsg(sock, jid, item.url || '', conversationId, !!item.asVoiceNote);
+            const urlAudio = item.tts ? (await require('./voz').urlTTS(conversationId, item.tts)) || item.url || '' : item.url || '';
+            if (urlAudio) await sendAudioMsg(sock, jid, urlAudio, conversationId, !!item.asVoiceNote);
           } else if (tipo === 'doc' || tipo === 'document' || tipo === 'documento') {
             await sendDocumentMsg(sock, jid, item.url || '', item.fileName || item.name || '', conversationId);
             textoNodoCompleto += ' ' + (item.fileName || item.name || '');
