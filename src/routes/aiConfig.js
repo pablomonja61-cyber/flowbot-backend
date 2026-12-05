@@ -104,6 +104,30 @@ router.put('/:id', async (req, res, next) => {
 });
 
 // ── DELETE /api/ai-config/:id — eliminar config ────────────
+// ── POST /api/ai-config/:id/test — probar el agente desde el panel ──
+// Manda la conversación de prueba al modelo con las instrucciones del agente.
+router.post('/:id/test', async (req, res, next) => {
+  try {
+    const { data: cfg } = await supabase.from('ai_config').select('*').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    if (!cfg) return res.status(404).json({ error: 'Agente no encontrado' });
+    const msgs = (Array.isArray(req.body?.messages) ? req.body.messages : []).slice(-12)
+      .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 2000) })).filter(m => m.content);
+    if (!msgs.length || msgs[msgs.length - 1].role !== 'user') return res.status(400).json({ error: 'Escribe un mensaje para probar.' });
+    const fe = require('../services/flowEngine');
+    const prov = cfg.provider || 'openai';
+    if (fe.usaClavePlataforma(cfg, prov) && !(await fe.iaPlataformaPermitida(req.user.id))) return res.status(429).json({ error: 'Llegaste al límite mensual de la IA de la plataforma. Agrega tu propia clave.' });
+    const clave = fe.resolveApiKey(cfg, prov);
+    if (!clave) return res.status(400).json({ error: 'Este agente no tiene clave de API guardada.' });
+    const sistema = (cfg.system_prompt || 'Eres un asistente de ventas amable y profesional. Responde en español de forma concisa.') + '\n\n(Esto es una prueba desde el panel; responde como lo harías con un cliente real por WhatsApp.)';
+    const t0 = Date.now();
+    const respuesta = await fe.callAIProvider(prov, clave, cfg.model, sistema, msgs, 700);
+    res.json({ reply: respuesta || '(El modelo no devolvió texto)', ms: Date.now() - t0, model: cfg.model || null });
+  } catch (err) {
+    const msg = err.response?.data?.error?.message || err.response?.data?.error || err.message;
+    res.status(502).json({ error: 'El proveedor respondió con un error: ' + (typeof msg === 'string' ? msg : JSON.stringify(msg)).slice(0, 300) });
+  }
+});
+
 router.delete('/:id', async (req, res, next) => {
   try {
     const { error } = await supabase

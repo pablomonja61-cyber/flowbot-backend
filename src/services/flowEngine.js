@@ -1927,7 +1927,7 @@ ${JSON.stringify(textos, null, 2)}`;
 }
 
 module.exports = {
-  configIAPorDefecto, usaClavePlataforma,
+  configIAPorDefecto, usaClavePlataforma, callAIProvider, resolveApiKey, iaPlataformaPermitida,
   aplicarVariablesGlobales,
   executeFlow,
   saveMessage,
