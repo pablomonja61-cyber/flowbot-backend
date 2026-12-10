@@ -2258,6 +2258,32 @@ async function processBaileysMessage(connectionId, userId, sock, contactPhone, u
 // ════════════════════════════════════════════════════════════
 // SESIÓN QR
 // ════════════════════════════════════════════════════════════
+const llamadasVivas = {};
+async function registrarLlamadaEntrante(userId, connectionId, llamadas) {
+  for (const c of llamadas || []) {
+    if (c.isGroup || !c.id) continue;
+    const telefono = String(c.from || '').split('@')[0].split(':')[0];
+    if (c.status === 'offer') {
+      llamadasVivas[c.id] = { inicio: Date.now(), aceptada: null };
+      const { data: conv } = await supabase.from('conversations').select('id,contact_name,contact_phone')
+        .eq('user_id', userId).eq('connection_id', connectionId).ilike('contact_phone', '%' + telefono.slice(-9)).limit(1).maybeSingle();
+      await supabase.from('calls').insert({
+        user_id: userId, connection_id: connectionId, conversation_id: conv?.id || null,
+        contact_name: conv?.contact_name || null, contact_phone: conv?.contact_phone || telefono,
+        direction: 'in', status: 'ongoing', wa_call_id: c.id, started_at: new Date().toISOString(),
+      });
+    } else if (c.status === 'accept') {
+      if (llamadasVivas[c.id]) llamadasVivas[c.id].aceptada = Date.now();
+      await supabase.from('calls').update({ status: 'answered' }).eq('wa_call_id', c.id).eq('user_id', userId);
+    } else if (['reject', 'timeout', 'terminate'].includes(c.status)) {
+      const v = llamadasVivas[c.id]; delete llamadasVivas[c.id];
+      const dur = v && v.aceptada ? Math.round((Date.now() - v.aceptada) / 1000) : 0;
+      const estado = v && v.aceptada ? 'answered' : (c.status === 'reject' ? 'rejected' : 'missed');
+      await supabase.from('calls').update({ status: estado, duration_s: dur, ended_at: new Date().toISOString() }).eq('wa_call_id', c.id).eq('user_id', userId);
+    }
+  }
+}
+
 async function startQRSession(connectionId, userId) {
   // Evita que dos llamadas casi simultáneas (ej. doble clic en
   // "Conectar", o un reintento automático que se cruza con uno manual)
@@ -2353,6 +2379,8 @@ async function startQRSession(connectionId, userId) {
     });
 
     sock.ev.on('creds.update', saveCreds);
+    // Central de Llamadas: registrar llamadas entrantes de WhatsApp
+    sock.ev.on('call', (llamadas) => { registrarLlamadaEntrante(userId, connectionId, llamadas).catch(e => console.error('[Llamadas]', e.message)); });
 
     // WhatsApp envuelve las fotos "ver una vez" (view once) y las
     // enviadas con mensajes temporales/efímeros activados en un

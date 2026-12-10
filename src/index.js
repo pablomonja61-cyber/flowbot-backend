@@ -109,6 +109,7 @@ app.use('/api/contacts', require('./routes/contacts'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/push', require('./routes/push'));
 app.use('/api/ranking', require('./routes/ranking'));
+app.use('/api/calls', require('./routes/calls'));
 app.use('/api/integraciones', require('./routes/integraciones'));
 app.use('/api/api-tokens', require('./routes/apiTokens'));
 app.use('/mcp', require('./routes/mcp'));
