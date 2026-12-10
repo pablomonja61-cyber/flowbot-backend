@@ -45,12 +45,35 @@ const enmascarar = n => {
   return base.slice(0, 2) + '******';
 };
 
+// Lee las ventas directo de conversations (sin depender de permisos de funciones SQL)
+async function ventasDelPeriodo(desde, hasta) {
+  const agg = new Map();
+  const PAG = 1000;
+  for (let i = 0; i < 200; i++) {
+    const { data, error } = await supabase.from('conversations')
+      .select('user_id,sale_amount,sale_currency,sale_at')
+      .eq('is_sale', true).not('user_id', 'is', null)
+      .gte('sale_at', desde).lt('sale_at', hasta)
+      .order('sale_at', { ascending: true })
+      .range(i * PAG, i * PAG + PAG - 1);
+    if (error) throw error;
+    for (const c of data || []) {
+      const moneda = String(c.sale_currency || 'PEN').trim().toUpperCase() || 'PEN';
+      const k = c.user_id + '|' + moneda;
+      const x = agg.get(k) || { user_id: c.user_id, moneda, total: 0, ventas: 0 };
+      x.total += Number(c.sale_amount) || 0; x.ventas += 1;
+      agg.set(k, x);
+    }
+    if (!data || data.length < PAG) break;
+  }
+  return [...agg.values()];
+}
+
 router.get('/', async (req, res, next) => {
   try {
     const periodo = String(req.query.period || 'today');
     const [desde, hasta] = rango(periodo);
-    const { data: filas, error } = await supabase.rpc('ranking_ventas', { desde, hasta });
-    if (error) throw error;
+    const filas = await ventasDelPeriodo(desde, hasta);
     const r = await tasas();
     const por = new Map();
     for (const f of filas || []) {
