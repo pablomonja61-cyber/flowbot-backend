@@ -205,7 +205,7 @@ async function computeMetricsForAccount(userId, accountId, dateFrom, dateTo, mon
 
   const { data: allConversations } = await supabase
     .from('conversations')
-    .select('id, ad_id, is_sale, sale_amount, created_at')
+    .select('id, ad_id, is_sale, sale_amount, sale_product, created_at')
     .eq('user_id', userId)
     .gte('created_at', `${dateFrom}T00:00:00.000-05:00`)
     .lte('created_at', `${dateTo}T23:59:59.999-05:00`);
@@ -214,11 +214,15 @@ async function computeMetricsForAccount(userId, accountId, dateFrom, dateTo, mon
   const conversationsByAd = {};
   for (const conv of conversations) {
     if (!conv.ad_id) continue;
-    conversationsByAd[conv.ad_id] ??= { count: 0, sales: 0, revenue: 0 };
+    conversationsByAd[conv.ad_id] ??= { count: 0, sales: 0, revenue: 0, productos: {} };
     conversationsByAd[conv.ad_id].count += 1;
     if (conv.is_sale) {
       conversationsByAd[conv.ad_id].sales += 1;
       conversationsByAd[conv.ad_id].revenue += parseFloat(conv.sale_amount || 0);
+      // Ventas por producto de este anuncio (para el filtro "Producto" de Campañas)
+      const prod = String(conv.sale_product || 'Sin producto').trim() || 'Sin producto';
+      const p = (conversationsByAd[conv.ad_id].productos[prod] ??= { sales: 0, revenue: 0 });
+      p.sales += 1; p.revenue += parseFloat(conv.sale_amount || 0);
     }
   }
 
@@ -256,7 +260,9 @@ async function computeMetricsForAccount(userId, accountId, dateFrom, dateTo, mon
       spend: Number(spend.toFixed(2)),
       conversations: metaConversations,
       sales: stats.sales,
+      tracked_chats: stats.count || 0,
       revenue: Number(stats.revenue.toFixed(2)),
+      products: Object.entries(stats.productos || {}).map(([name, v]) => ({ name, sales: v.sales, revenue: Number(v.revenue.toFixed(2)) })),
       cost_per_conversation: Number((metaConversations > 0 ? spend / metaConversations : 0).toFixed(2)),
       cost_per_sale: Number((stats.sales > 0 ? spend / stats.sales : 0).toFixed(2)),
       roi: Number((spend > 0 ? ((stats.revenue - spend) / spend) * 100 : 0).toFixed(1)),
