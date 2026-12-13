@@ -18,42 +18,42 @@ async function enviarCorreoVerificacion(email, codigo) {
     return false;
   }
 
-  const from = process.env.RESEND_FROM_EMAIL || 'AriaBot <onboarding@resend.dev>';
+  const from = process.env.RESEND_FROM_EMAIL || 'Nubify <onboarding@resend.dev>';
 
   try {
-    await axios.post(
+    const r = await axios.post(
       'https://api.resend.com/emails',
       {
         from,
         to: email,
-        subject: 'Verifica tu correo - AriaBot',
+        subject: 'Tu código de verificación - Nubify',
         html: `
           <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; background: #000000; padding: 24px;">
             <div style="background: #0a0a0a; border-radius: 16px; overflow: hidden; border: 1px solid #222;">
 
               <!-- Encabezado -->
               <div style="background: #000000; padding: 32px 24px; text-align: center; border-bottom: 1px solid #222;">
-                <img src="https://vdfffshazydiymzbapql.supabase.co/storage/v1/object/public/media/ariabot-logo.png.png?v=2" alt="AriaBot" width="64" height="64" style="display: block; margin: 0 auto 12px; border-radius: 12px;" />
-                <h1 style="color: #ffffff; margin: 0; font-size: 22px;">¡Bienvenido a AriaBot!</h1>
+                <img src="https://ariabot.app/nubify-icon-white-navidad.png" alt="Nubify" width="64" height="64" style="display: block; margin: 0 auto 12px; border-radius: 12px;" />
+                <h1 style="color: #ffffff; margin: 0; font-size: 22px;">¡Bienvenido a Nubify!</h1>
               </div>
 
               <!-- Cuerpo -->
               <div style="padding: 32px 28px;">
                 <p style="color: #e5e5e5; font-size: 15px; margin: 0 0 20px;">Para activar tu cuenta, usa este código de verificación:</p>
 
-                <div style="background: #111111; border: 1px solid #d11842; border-radius: 12px; padding: 24px; text-align: center; margin: 0 0 20px;">
-                  <span style="font-size: 36px; font-weight: bold; letter-spacing: 10px; color: #d11842;">${codigo}</span>
+                <div style="background: #111111; border: 1px solid #8B5CF6; border-radius: 12px; padding: 24px; text-align: center; margin: 0 0 20px;">
+                  <span style="font-size: 36px; font-weight: bold; letter-spacing: 10px; color: #8B5CF6;">${codigo}</span>
                 </div>
 
-                <p style="color: #aaa; font-size: 14px; margin: 0 0 4px;">⏱️ Este código vence en <strong style="color: #d11842;">15 minutos</strong>.</p>
+                <p style="color: #aaa; font-size: 14px; margin: 0 0 4px;">⏱️ Este código vence en <strong style="color: #8B5CF6;">15 minutos</strong>.</p>
                 <p style="color: #666; font-size: 12px; margin: 20px 0 0; border-top: 1px solid #222; padding-top: 16px;">
-                  Si no creaste una cuenta en AriaBot, puedes ignorar este correo tranquilamente.
+                  Si no creaste una cuenta en Nubify, puedes ignorar este correo tranquilamente.
                 </p>
               </div>
 
               <!-- Footer -->
               <div style="background: #000000; padding: 16px; text-align: center; border-top: 1px solid #222;">
-                <p style="color: #555; font-size: 11px; margin: 0;">AriaBot — Automatiza tu WhatsApp con IA</p>
+                <p style="color: #555; font-size: 11px; margin: 0;">Nubify — Vende por WhatsApp con IA</p>
               </div>
 
             </div>
@@ -62,6 +62,7 @@ async function enviarCorreoVerificacion(email, codigo) {
       },
       { headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, timeout: 10000 }
     );
+    console.log('[Email] Verificación enviada a', email, r.data && r.data.id);
     return true;
   } catch (err) {
     console.error('[Email] Error enviando correo de verificación:', err.response?.data || err.message);
@@ -77,39 +78,39 @@ async function enviarCorreoRecuperacion(email, codigo) {
     return false;
   }
 
-  const from = process.env.RESEND_FROM_EMAIL || 'AriaBot <onboarding@resend.dev>';
+  const from = process.env.RESEND_FROM_EMAIL || 'Nubify <onboarding@resend.dev>';
 
   try {
-    await axios.post(
+    const r = await axios.post(
       'https://api.resend.com/emails',
       {
         from,
         to: email,
-        subject: 'Recupera tu contraseña - AriaBot',
+        subject: 'Recupera tu contraseña - Nubify',
         html: `
           <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; background: #000000; padding: 24px;">
             <div style="background: #0a0a0a; border-radius: 16px; overflow: hidden; border: 1px solid #222;">
 
               <div style="background: #000000; padding: 32px 24px; text-align: center; border-bottom: 1px solid #222;">
-                <img src="https://vdfffshazydiymzbapql.supabase.co/storage/v1/object/public/media/ariabot-logo.png.png?v=2" alt="AriaBot" width="64" height="64" style="display: block; margin: 0 auto 12px; border-radius: 12px;" />
+                <img src="https://ariabot.app/nubify-icon-white-navidad.png" alt="Nubify" width="64" height="64" style="display: block; margin: 0 auto 12px; border-radius: 12px;" />
                 <h1 style="color: #ffffff; margin: 0; font-size: 22px;">Recupera tu contraseña</h1>
               </div>
 
               <div style="padding: 32px 28px;">
                 <p style="color: #e5e5e5; font-size: 15px; margin: 0 0 20px;">Recibimos una solicitud para restablecer tu contraseña. Usa este código:</p>
 
-                <div style="background: #111111; border: 1px solid #d11842; border-radius: 12px; padding: 24px; text-align: center; margin: 0 0 20px;">
-                  <span style="font-size: 36px; font-weight: bold; letter-spacing: 10px; color: #d11842;">${codigo}</span>
+                <div style="background: #111111; border: 1px solid #8B5CF6; border-radius: 12px; padding: 24px; text-align: center; margin: 0 0 20px;">
+                  <span style="font-size: 36px; font-weight: bold; letter-spacing: 10px; color: #8B5CF6;">${codigo}</span>
                 </div>
 
-                <p style="color: #aaa; font-size: 14px; margin: 0 0 4px;">⏱️ Este código vence en <strong style="color: #d11842;">15 minutos</strong>.</p>
+                <p style="color: #aaa; font-size: 14px; margin: 0 0 4px;">⏱️ Este código vence en <strong style="color: #8B5CF6;">15 minutos</strong>.</p>
                 <p style="color: #666; font-size: 12px; margin: 20px 0 0; border-top: 1px solid #222; padding-top: 16px;">
                   Si no pediste cambiar tu contraseña, puedes ignorar este correo — tu cuenta sigue segura.
                 </p>
               </div>
 
               <div style="background: #000000; padding: 16px; text-align: center; border-top: 1px solid #222;">
-                <p style="color: #555; font-size: 11px; margin: 0;">AriaBot — Automatiza tu WhatsApp con IA</p>
+                <p style="color: #555; font-size: 11px; margin: 0;">Nubify — Vende por WhatsApp con IA</p>
               </div>
 
             </div>
@@ -118,6 +119,7 @@ async function enviarCorreoRecuperacion(email, codigo) {
       },
       { headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, timeout: 10000 }
     );
+    console.log('[Email] Recuperación enviada a', email, r.data && r.data.id);
     return true;
   } catch (err) {
     console.error('[Email] Error enviando correo de recuperación:', err.response?.data || err.message);

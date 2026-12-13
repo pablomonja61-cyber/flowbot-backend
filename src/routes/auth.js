@@ -26,8 +26,11 @@ function obtenerIP(req) {
 router.post('/register', async (req, res, next) => {
   try {
     const { email, password, name, phone } = req.body;
-    if (!email || !password || !name || !phone) {
-      return res.status(400).json({ error: 'nombre, correo, teléfono y contraseña son requeridos' });
+    if (!email || !password || !name) {
+      return res.status(400).json({ error: 'Nombre, correo y contraseña son obligatorios.' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' });
     }
 
     const emailNormalizado = email.toLowerCase().trim();
@@ -49,11 +52,11 @@ router.post('/register', async (req, res, next) => {
     }
 
     // 2.5 Un mismo número de teléfono no puede tener más de una cuenta
-    const { data: telefonoExistente } = await supabase
+    const { data: telefonoExistente } = phone ? await supabase
       .from('users')
       .select('id')
       .eq('phone', phone)
-      .maybeSingle();
+      .maybeSingle() : { data: null };
 
     if (telefonoExistente) {
       return res.status(400).json({ error: 'Ya existe una cuenta registrada con ese número de teléfono.' });
@@ -61,10 +64,47 @@ router.post('/register', async (req, res, next) => {
 
     // 3. Crear usuario en Supabase Auth (esto sí guarda la contraseña
     // de forma segura, encriptada — nosotros nunca la vemos en texto plano)
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email: emailNormalizado, password
+    // ¿Ya hay un perfil con este correo?
+    const { data: perfilExistente } = await supabase
+      .from('users').select('id, email_verified').eq('email', emailNormalizado).maybeSingle();
+    if (perfilExistente && perfilExistente.email_verified) {
+      return res.status(400).json({ error: 'Ya existe una cuenta con este correo. Inicia sesión o usa "Olvidé mi contraseña".' });
+    }
+    if (perfilExistente && !perfilExistente.email_verified) {
+      // Cuenta creada antes pero sin verificar: actualizamos datos y reenviamos el código
+      await supabase.auth.admin.updateUserById(perfilExistente.id, { password });
+      await supabase.from('users').update({ name, phone: phone || null }).eq('id', perfilExistente.id);
+      const cod = generarCodigo();
+      await supabase.from('email_verifications').insert({ id: uuidv4(), email: emailNormalizado, code: cod, expires_at: new Date(Date.now() + CODIGO_VALIDO_MINUTOS * 60 * 1000).toISOString(), verified: false });
+      const ok = await enviarCorreoVerificacion(emailNormalizado, cod);
+      if (!ok) console.error(`[Auth] No se pudo reenviar el código a ${emailNormalizado}: ${cod}`);
+      return res.status(201).json({ message: 'Te enviamos un código nuevo a tu correo.', email: emailNormalizado });
+    }
+
+    // Crear usuario en Supabase Auth (contraseña encriptada). Si quedó un
+    // usuario de un intento anterior sin perfil, se reutiliza.
+    let authUserId = null;
+    const { data: creado, error: authError } = await supabase.auth.admin.createUser({
+      email: emailNormalizado, password, email_confirm: true
     });
-    if (authError) throw { status: 400, message: authError.message };
+    if (authError) {
+      if (!/already|registered|exists/i.test(authError.message || '')) {
+        throw { status: 400, message: 'No pudimos crear la cuenta: ' + authError.message };
+      }
+      let encontrado = null;
+      for (let page = 1; page <= 20 && !encontrado; page++) {
+        const { data: lista } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+        const us = (lista && lista.users) || [];
+        encontrado = us.find(u => (u.email || '').toLowerCase() === emailNormalizado);
+        if (us.length < 1000) break;
+      }
+      if (!encontrado) throw { status: 400, message: 'Ya existe una cuenta con este correo.' };
+      await supabase.auth.admin.updateUserById(encontrado.id, { password, email_confirm: true });
+      authUserId = encontrado.id;
+    } else {
+      authUserId = creado.user.id;
+    }
+    const authData = { user: { id: authUserId } };
 
     // 4. Crear perfil, pero SIN verificar todavía
     const { data: profile, error: profileError } = await supabase
@@ -73,7 +113,7 @@ router.post('/register', async (req, res, next) => {
         id: authData.user.id,
         email: emailNormalizado,
         name,
-        phone,
+        phone: phone || null,
         plan: 'trial',
         trial_ends_at: new Date(Date.now() + plans.DIAS_PRUEBA * 86400000).toISOString(),
         registration_ip: ip,
@@ -436,7 +476,11 @@ router.post('/forgot-password', async (req, res, next) => {
 // Paso 2: la persona pone el código + su contraseña nueva.
 router.post('/reset-password', async (req, res, next) => {
   try {
-    const { email, code, new_password } = req.body;
+    const { email, code } = req.body;
+    const new_password = req.body.new_password || req.body.password;
+    if (new_password && String(new_password).length < 6) {
+      return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' });
+    }
     if (!email || !code || !new_password) {
       return res.status(400).json({ error: 'correo, código y nueva contraseña son requeridos' });
     }
