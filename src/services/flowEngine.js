@@ -480,6 +480,8 @@ async function isCountryBlocked(userId, contactPhone) {
 // que Meta pueda optimizar la entrega de anuncios hacia ventas.
 // ════════════════════════════════════════════════════════════
 async function sendPurchaseEventToMeta(userId, conversation, saleAmount, opts = {}) {
+  // Seguimiento (TikTok / Kwai / Google): si el chat vino de un enlace, se manda la compra a su píxel.
+  if (!opts.reenvio) require('./seguimiento').alVender(userId, conversation, saleAmount, opts.currency).catch(() => {});
   // Guarda la venta para las métricas de CAPI (por número) y luego anota cómo respondió Meta.
   const metricas = require('./capiMetrics');
   let eventoId = null;
@@ -1821,6 +1823,7 @@ async function cancelFollowups(conversationId) {
 // ── Guardar mensaje en DB ──────────────────────────────────────
 async function saveMessage(conversationId, content, direction, msgType = 'text', mediaUrl = null) {
   if (!conversationId || !content) return;
+  if (direction === 'inbound' && content.includes('#')) require('./seguimiento').alEntrarMensaje(conversationId, content).catch(() => {});
   await supabase.from('messages').insert({
     conversation_id: conversationId,
     content,

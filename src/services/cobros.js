@@ -95,6 +95,7 @@ async function webhookXpag(userId, crudo, firma) {
     await extra.guardarVars(conv.id, { 'gateway.pagado': '1', 'gateway.value': String(monto || ''), 'gateway.e2e': ev.e2e || '' });
     await supabase.from('conversations').update({ is_sale: true, sale_at: new Date().toISOString(), sale_amount: monto || null, sale_currency: ev.currency || vars['gateway.currency'] || null, sale_method: 'XPag', sale_closed_by: 'xpag', pending_payment_method: null }).eq('id', conv.id);
     try { require('../routes/push').avisarVenta(userId, conv.id, null); } catch (_) {}
+    require('./seguimiento').alVender(userId, conv, monto, ev.currency || vars['gateway.currency']).catch(() => {});
   } else {
     await extra.guardarVars(conv.id, { 'gateway.erro': estado });
   }

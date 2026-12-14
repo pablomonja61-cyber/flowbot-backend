@@ -111,6 +111,8 @@ app.use('/api/push', require('./routes/push'));
 app.use('/api/calls', require('./routes/calls'));
 app.use('/api/inbound-webhooks', require('./routes/inboundWebhooks').privado);
 app.use('/hooks', require('./routes/inboundWebhooks').publico);
+app.use('/api/tracking', require('./routes/seguimiento').privado);
+app.use('/t', require('./routes/seguimiento').publico);
 app.use('/api/integraciones', require('./routes/integraciones'));
 app.use('/api/api-tokens', require('./routes/apiTokens'));
 app.use('/mcp', require('./routes/mcp'));

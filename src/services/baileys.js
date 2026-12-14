@@ -113,6 +113,7 @@ function elegirTextoConVariacion(item, textoOriginal) {
 
 async function saveMsg(conversationId, content, direction, msgType = 'text', mediaUrl = null) {
   if (!conversationId || !content) return;
+  if (direction === 'inbound' && String(content).includes('#')) require('./seguimiento').alEntrarMensaje(conversationId, content).catch(() => {});
   try {
     const { data: filaGuardada } = await supabase.from('messages').insert({
       conversation_id: conversationId,

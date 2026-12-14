@@ -512,6 +512,8 @@ async function ejecutarBloque(nodo, ctx, canal) {
       if (d.product) cambios.sale_product = d.product;
       if (cliente && !/[{}]/.test(cliente)) cambios.sale_client = cliente;
       await supabase.from('conversations').update(cambios).eq('id', conversationId);
+      supabase.from('conversations').select('id, user_id, contact_phone, sale_currency').eq('id', conversationId).maybeSingle()
+        .then(({ data: cv }) => cv && require('./seguimiento').alVender(cv.user_id, cv, monto, cambios.sale_currency)).catch(() => {});
       await extra.guardarVars(conversationId, { 'venda.valor': monto || '', 'venda.cliente': cliente || '', 'venda.moeda': cambios.sale_currency || '', 'produto.nome': d.product_name || '' });
       const titulo = d.notif_title ? String(await canal.variables(String(d.notif_title))).trim() : '';
       const subtitulo = d.notif_body ? String(await canal.variables(String(d.notif_body))).trim() : '';
