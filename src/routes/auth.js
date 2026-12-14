@@ -464,7 +464,11 @@ router.post('/forgot-password', async (req, res, next) => {
     });
     if (insertError) console.error('[Auth] Error guardando código de recuperación:', insertError.message);
 
-    await enviarCorreoRecuperacion(emailNormalizado, codigo);
+    const enviado = await enviarCorreoRecuperacion(emailNormalizado, codigo);
+    if (!enviado) {
+      console.error(`[Auth] No se pudo mandar el correo de recuperación a ${emailNormalizado}`);
+      return res.status(502).json({ error: 'No pudimos enviar el correo en este momento. Intenta de nuevo en unos minutos.' });
+    }
 
     res.json({ message: 'Si ese correo tiene una cuenta, te mandamos un código para restablecer la contraseña.' });
   } catch (err) {
@@ -514,6 +518,8 @@ router.post('/reset-password', async (req, res, next) => {
     if (updateError) throw updateError;
 
     await supabase.from('password_resets').update({ verified: true }).eq('id', reset.id);
+    // Quien recibió el código demostró que el correo es suyo: la cuenta queda verificada.
+    await supabase.from('users').update({ email_verified: true }).eq('id', profile.id);
 
     res.json({ message: 'Contraseña actualizada. Ya puedes iniciar sesión con tu nueva contraseña.' });
   } catch (err) {

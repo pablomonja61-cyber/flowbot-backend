@@ -108,7 +108,6 @@ app.use('/api/country-block', require('./routes/countryBlock'));
 app.use('/api/contacts', require('./routes/contacts'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/push', require('./routes/push'));
-app.use('/api/ranking', require('./routes/ranking'));
 app.use('/api/calls', require('./routes/calls'));
 app.use('/api/inbound-webhooks', require('./routes/inboundWebhooks').privado);
 app.use('/hooks', require('./routes/inboundWebhooks').publico);
