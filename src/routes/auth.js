@@ -78,7 +78,7 @@ router.post('/register', async (req, res, next) => {
       await supabase.from('email_verifications').insert({ id: uuidv4(), email: emailNormalizado, code: cod, expires_at: new Date(Date.now() + CODIGO_VALIDO_MINUTOS * 60 * 1000).toISOString(), verified: false });
       const ok = await enviarCorreoVerificacion(emailNormalizado, cod);
       if (!ok) console.error(`[Auth] No se pudo reenviar el código a ${emailNormalizado}: ${cod}`);
-      return res.status(201).json({ message: 'Te enviamos un código nuevo a tu correo.', email: emailNormalizado });
+      return res.status(201).json({ message: 'Te enviamos un código nuevo a tu correo.', email: emailNormalizado, correo_enviado: !!ok });
     }
 
     // Crear usuario en Supabase Auth (contraseña encriptada). Si quedó un
@@ -147,7 +147,8 @@ router.post('/register', async (req, res, next) => {
 
     res.status(201).json({
       message: 'Cuenta creada. Revisa tu correo y verifica tu cuenta con el código que te enviamos.',
-      email: emailNormalizado
+      email: emailNormalizado,
+      correo_enviado: !!enviado
     });
   } catch (err) {
     next(err);
@@ -239,7 +240,8 @@ router.post('/resend-code', async (req, res, next) => {
       console.error('[Auth] Error guardando el código de verificación (reenvío):', codeInsertError.message);
     }
 
-    await enviarCorreoVerificacion(emailNormalizado, codigo);
+    const enviado = await enviarCorreoVerificacion(emailNormalizado, codigo);
+    if (!enviado) return res.status(502).json({ error: 'No pudimos enviar el correo en este momento. Intenta de nuevo en unos minutos.' });
     res.json({ message: 'Te mandamos un nuevo código.' });
   } catch (err) {
     next(err);
