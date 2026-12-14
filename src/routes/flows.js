@@ -43,11 +43,12 @@ router.get('/', async (req, res, next) => {
     res.set('Pragma', 'no-cache');
     const { data, error } = await supabase
       .from('flows')
-      .select('id, name, description, is_active, created_at, updated_at')
+      .select('id, name, description, is_active, created_at, updated_at, nodes')
       .eq('user_id', req.user.id)
       .order('created_at', { ascending: false });
     if (error) throw error;
-    res.json(data);
+    // La lista solo necesita cuántos bloques tiene cada flujo, no los bloques.
+    res.json((data || []).map(({ nodes, ...f }) => ({ ...f, node_count: Array.isArray(nodes) ? nodes.length : 0 })));
   } catch (err) { next(err); }
 });
 
