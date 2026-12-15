@@ -542,6 +542,8 @@ const ALIAS = {
   false: ['false', 'no'],
   success: ['success', 'ok', 'exito', 'éxito'],
   failure: ['failure', 'fail', 'error'],
+  // Menú: respuesta que no coincide con ninguna opción (solo si esa salida está conectada)
+  menu_fallback: ['fallback'],
   fail: ['fail', 'failure', 'error'],
   error: ['error', 'failure', 'fail'],
   main: ['main', 'default', ''],
@@ -563,7 +565,7 @@ function siguientePorSalida(flow, nodeId, handle) {
   const nombres = ALIAS[handle] || [handle];
   const exacta = salidas.find(e => nombres.includes(e.sourceHandle || ''));
   if (exacta) return exacta.target || null;
-  if (salidas.length === 1 && !salidas[0].sourceHandle) return salidas[0].target || null;
+  if (handle !== 'menu_fallback' && salidas.length === 1 && !salidas[0].sourceHandle) return salidas[0].target || null;
   return null;
 }
 
@@ -583,7 +585,7 @@ function salidaAlReanudar(nodo, respuesta) {
     const num = limpio.match(/^(\d+)/);
     if (num) { const n = parseInt(num[1], 10) - 1; if (n >= 0 && n < opciones.length) i = n; }
     if (i === -1) i = opciones.findIndex(o => parecido(o.title || o.titulo));
-    if (i === -1) return null;
+    if (i === -1) return 'menu_fallback';
     return 'o' + (opciones[i].id || opciones[i].title);
   }
 
