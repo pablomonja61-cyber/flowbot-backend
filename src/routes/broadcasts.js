@@ -46,6 +46,11 @@ router.get('/templates', async (req, res, next) => {
     res.json(aprobadas);
   } catch (err) {
     console.error('[Envíos masivos] Error trayendo plantillas:', err.response?.data || err.message);
+    const me = err.response?.data?.error;
+    if (me) {
+      const vencido = me.code === 190 || /expired|session/i.test(me.message || '');
+      return res.status(400).json({ error: vencido ? 'El acceso de Meta de esta conexión venció. Vuelve a conectarla en Conexiones.' : 'Meta respondió: ' + (me.error_user_msg || me.message || 'error desconocido') });
+    }
     next(err);
   }
 });

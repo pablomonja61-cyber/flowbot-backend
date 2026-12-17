@@ -19,7 +19,7 @@ async function validar(req, { datasetId, pageId, connectionIds }, idActual = nul
   if (!Array.isArray(connectionIds) || !connectionIds.length) return 'Selecciona al menos una conexión.';
   const { data: cons } = await supabase.from('connections').select('id, connection_type').eq('user_id', req.user.id).in('id', connectionIds);
   if ((cons || []).length !== connectionIds.length) return 'Alguna conexión no existe.';
-  if ((cons || []).some(c => c.connection_type !== 'qr')) return 'Meta CAPI Business es para conexiones QR. Las de API oficial usan Meta CAPI Cloud.';
+  if ((cons || []).some(c => c.connection_type !== 'qr' && c.connection_type !== 'none')) return 'Meta CAPI Business es para conexiones QR. Las de API oficial usan Meta CAPI Cloud.';
   const { data: otros } = await supabase.from('capi_business_projects').select('id, connection_ids').eq('user_id', req.user.id);
   const ocupadas = new Set((otros || []).filter(p => p.id !== idActual).flatMap(p => p.connection_ids || []));
   if (connectionIds.some(id => ocupadas.has(id))) return 'Alguna conexión ya pertenece a otro proyecto.';

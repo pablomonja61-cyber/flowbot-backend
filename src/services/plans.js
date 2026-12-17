@@ -86,7 +86,8 @@ async function uso(userId) {
     supabase.from('connections').select('id,connection_type').eq('user_id', userId),
     rolesDe(userId)
   ]);
-  const lista = cons || [];
+  // Las conexiones 'none' (creadas sin API todavía) no ocupan cupo.
+  const lista = (cons || []).filter(c => c.connection_type !== 'none');
   const warm = lista.filter(c => (c.connection_type || 'api') !== 'qr' && roles[c.id] === 'warmup').length;
   const api = lista.filter(c => (c.connection_type || 'api') !== 'qr').length - warm;
   const qr = lista.filter(c => c.connection_type === 'qr').length;

@@ -312,6 +312,41 @@ router.post('/qr', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+
+// ── POST /api/connections/draft — conexión sin API (como Leona) ─────
+// Se guarda solo el nombre; luego se conecta por QR o con Meta.
+router.post('/draft', async (req, res, next) => {
+  try {
+    const name = String(req.body?.name || '').trim().slice(0, 80);
+    if (!name) return res.status(400).json({ error: 'Pon un nombre a la conexión.' });
+    const { count } = await supabase.from('connections').select('id', { count: 'exact', head: true }).eq('user_id', req.user.id).eq('connection_type', 'none');
+    if ((count || 0) >= 10) return res.status(400).json({ error: 'Tienes demasiadas conexiones sin API. Conecta o elimina alguna.' });
+    const { data, error } = await supabase.from('connections')
+      .insert({ id: uuidv4(), user_id: req.user.id, name, connection_type: 'none', is_active: false })
+      .select('*').single();
+    if (error) throw error;
+    res.status(201).json(data);
+  } catch (err) { next(err); }
+});
+
+// ── POST /api/connections/qr/:id/start — conectar por QR una conexión
+// sin API, o pedir un QR nuevo para una conexión QR desconectada.
+router.post('/qr/:id/start', async (req, res, next) => {
+  try {
+    const { data: c } = await supabase.from('connections').select('id, connection_type, is_active').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    if (!c) return res.status(404).json({ error: 'Conexión no encontrada' });
+    if (!['none', 'qr'].includes(c.connection_type)) return res.status(400).json({ error: 'Esta conexión usa la API oficial.' });
+    if (c.connection_type === 'none') {
+      const permiso = await plans.puedeConectar(req.user.id, 'qr');
+      if (!permiso.ok) return res.status(permiso.code === 'PLAN_SUSPENDED' ? 402 : 403).json({ error: permiso.message, code: permiso.code });
+    }
+    await supabase.from('connections').update({ connection_type: 'qr', qr_status: 'pending', qr_code: null }).eq('id', c.id);
+    const { startQRSession } = require('../services/baileys');
+    startQRSession(c.id, req.user.id).catch(e => console.error('[QR] Error iniciando sesión:', e.message));
+    res.json({ ok: true, id: c.id });
+  } catch (err) { next(err); }
+});
+
 // ── GET /api/connections/qr/:id ────────────────────────────────
 // Para hacer polling: devuelve el QR actual (si sigue pendiente) o
 // el estado de conexión.
