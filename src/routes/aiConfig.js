@@ -31,7 +31,7 @@ router.get('/', async (req, res, next) => {
 // ── POST /api/ai-config — crear nueva config ───────────────
 router.post('/', async (req, res, next) => {
   try {
-    const { name, model, response_time, is_active, system_prompt, provider, openai_api_key, claude_api_key, gemini_api_key } = req.body;
+    const { name, model, response_time, is_active, system_prompt, provider, openai_api_key, claude_api_key, gemini_api_key, perfil } = req.body;
 
     // Si se activa esta, desactivar las demás
     if (is_active) {
@@ -55,6 +55,7 @@ router.post('/', async (req, res, next) => {
         response_time: response_time || 10,
         is_active: is_active !== undefined ? is_active : true,
         system_prompt: system_prompt || '',
+        perfil: perfil && typeof perfil === 'object' ? perfil : {},
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       })
@@ -69,7 +70,7 @@ router.post('/', async (req, res, next) => {
 // ── PUT /api/ai-config/:id — actualizar config ─────────────
 router.put('/:id', async (req, res, next) => {
   try {
-    const { name, model, response_time, is_active, system_prompt, provider, openai_api_key, claude_api_key, gemini_api_key } = req.body;
+    const { name, model, response_time, is_active, system_prompt, provider, openai_api_key, claude_api_key, gemini_api_key, perfil } = req.body;
 
     // Si se activa esta, desactivar las demás
     if (is_active) {
@@ -89,6 +90,7 @@ router.put('/:id', async (req, res, next) => {
     if (openai_api_key !== undefined) updateData.openai_api_key = openai_api_key;
     if (claude_api_key !== undefined) updateData.claude_api_key = claude_api_key;
     if (gemini_api_key !== undefined) updateData.gemini_api_key = gemini_api_key;
+    if (perfil && typeof perfil === 'object') updateData.perfil = perfil;
 
     const { data, error } = await supabase
       .from('ai_config')
@@ -118,7 +120,8 @@ router.post('/:id/test', async (req, res, next) => {
     if (fe.usaClavePlataforma(cfg, prov) && !(await fe.iaPlataformaPermitida(req.user.id))) return res.status(429).json({ error: 'Llegaste al límite mensual de la IA de la plataforma. Agrega tu propia clave.' });
     const clave = fe.resolveApiKey(cfg, prov);
     if (!clave) return res.status(400).json({ error: 'Este agente no tiene clave de API guardada.' });
-    const sistema = (cfg.system_prompt || 'Eres un asistente de ventas amable y profesional. Responde en español de forma concisa.') + '\n\n(Esto es una prueba desde el panel; responde como lo harías con un cliente real por WhatsApp.)';
+    const borrador = typeof req.body?.system_prompt === 'string' && req.body.system_prompt.trim() ? req.body.system_prompt.slice(0, 20000) : null;
+    const sistema = (borrador || cfg.system_prompt || 'Eres un asistente de ventas amable y profesional. Responde en español de forma concisa.') + '\n\n(Esto es una prueba desde el panel; responde como lo harías con un cliente real por WhatsApp.)';
     const t0 = Date.now();
     const respuesta = await fe.callAIProvider(prov, clave, cfg.model, sistema, msgs, 700);
     res.json({ reply: respuesta || '(El modelo no devolvió texto)', ms: Date.now() - t0, model: cfg.model || null });
@@ -145,7 +148,7 @@ router.delete('/:id', async (req, res, next) => {
 // ── PATCH /api/ai-config/:id — toggle activo ──────────────
 router.patch('/:id', async (req, res, next) => {
   try {
-    const { is_active, name, model, response_time, system_prompt, provider, openai_api_key, claude_api_key, gemini_api_key } = req.body;
+    const { is_active, name, model, response_time, system_prompt, provider, openai_api_key, claude_api_key, gemini_api_key, perfil } = req.body;
 
     if (is_active) {
       await supabase
@@ -164,6 +167,7 @@ router.patch('/:id', async (req, res, next) => {
     if (openai_api_key !== undefined) updateData.openai_api_key = openai_api_key;
     if (claude_api_key !== undefined) updateData.claude_api_key = claude_api_key;
     if (gemini_api_key !== undefined) updateData.gemini_api_key = gemini_api_key;
+    if (perfil && typeof perfil === 'object') updateData.perfil = perfil;
 
     const { data, error } = await supabase
       .from('ai_config')
@@ -217,6 +221,7 @@ router.put('/', async (req, res, next) => {
           response_time: response_time || 10,
           is_active: is_active !== undefined ? is_active : true,
           system_prompt: system_prompt || '',
+        perfil: perfil && typeof perfil === 'object' ? perfil : {},
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString()
         })
