@@ -13,7 +13,13 @@ router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }
 const PROVEEDORES = {
   xpag: { publico: true },       // Client ID + Client Secret
   elevenlabs: { publico: false }, // API key
-  utmify: { publico: false }      // Credencial de API (x-api-token)
+  utmify: { publico: false },     // Credencial de API (x-api-token)
+  notasy: { publico: false },     // Token de integración (facturas NF-e)
+  lowtrack: { publico: false },   // Token de API (seguimiento)
+  openrouter: { publico: false }, // Clave de API (IA)
+  biziva: { publico: false },     // Clave de API (IA compatible con OpenAI)
+  zenith: { publico: true },      // X-API-Key + X-API-Secret (pagos)
+  magn: { publico: true }         // Clave pública + clave secreta (pagos)
 };
 
 function llave() {
